@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# The `zmp` CLI (§8.1): a thin, honest coat over `zig build`. Every
+# subcommand below is one `zig build` step defined in build.zig — nothing
+# here is magic, and anything this script does can be run directly with
+# `zig build <step>` instead. That's deliberate: Gradle *is* the framework
+# in KMP, and its opacity is a real source of the pain KMP teams report;
+# this stays a convenience layer, never the source of truth.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+usage() {
+  cat <<'EOF'
+zmp — Zig Multiplatform CLI
+
+  zmp test               Run runtime, core, and zmp-std unit tests
+  zmp build              Build the native static library (examples/core)
+  zmp wasm               Build the wasm32-freestanding web target
+  zmp bindings           Regenerate zmp.abi.json from examples/core/api.zig
+  zmp bindings --check   Regenerate and diff against the committed copy;
+                         exits nonzero on drift (wire this into CI)
+  zmp web-test           Build the wasm target and run it end-to-end in Node
+                         (examples/web/test/run.mjs)
+
+Phase 4+ scope, not yet implemented here: `zmp package` (XCFramework /
+AAR / npm tarball / JAR in one step) and `zmp init` (project scaffolding)
+— see the design doc's roadmap.
+EOF
+}
+
+cmd="${1:-}"
+case "$cmd" in
+  test)
+    zig build test --summary all
+    ;;
+  build)
+    zig build
+    ;;
+  wasm)
+    zig build wasm
+    cp zig-out/www/ledger_core.wasm examples/web/ledger_core.wasm
+    echo "wasm artifact: examples/web/ledger_core.wasm"
+    ;;
+  bindings)
+    if [[ "${2:-}" == "--check" ]]; then
+      tmp="$(mktemp)"
+      zig build bindings > "$tmp"
+      if ! diff -q "$tmp" tools/genabi/sample-output.json > /dev/null 2>&1; then
+        echo "zmp.abi.json manifest drift detected:"
+        diff tools/genabi/sample-output.json "$tmp" || true
+        rm -f "$tmp"
+        exit 1
+      fi
+      rm -f "$tmp"
+      echo "manifest up to date."
+    else
+      zig build bindings
+    fi
+    ;;
+  web-test)
+    zig build wasm
+    cp zig-out/www/ledger_core.wasm examples/web/ledger_core.wasm
+    node examples/web/test/run.mjs
+    ;;
+  *)
+    usage
+    exit 1
+    ;;
+esac

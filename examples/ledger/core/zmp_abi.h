@@ -1,0 +1,136 @@
+/*
+ * GENERATED — do not edit by hand.
+ * Source: examples/core/api.zig
+ * Emitted by: zmp bindings --emit=c-header
+ *
+ * This is the one artifact every platform binding (Swift, JNI, WASM glue)
+ * is built on. Records cross by value in a flat, fixed-layout struct;
+ * exported objects cross as an opaque generation-counted handle.
+ */
+#ifndef ZMP_LEDGER_ABI_H
+#define ZMP_LEDGER_ABI_H
+
+#include <stdint.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ---- records (§4.1: "records copy") ------------------------------------ */
+
+typedef enum zmp_currency {
+    ZMP_CURRENCY_USD = 0,
+    ZMP_CURRENCY_EUR = 1,
+    ZMP_CURRENCY_CHF = 2,
+} zmp_currency;
+
+typedef struct zmp_money {
+    int64_t cents;
+    zmp_currency currency;
+} zmp_money;
+
+typedef struct zmp_person {
+    const uint8_t *id_ptr;
+    size_t id_len;
+    const uint8_t *display_name_ptr;
+    size_t display_name_len;
+} zmp_person;
+
+typedef struct zmp_receipt {
+    const uint8_t *settlement_id_ptr;
+    size_t settlement_id_len;
+    int64_t settled_at_unix_ms;
+    zmp_money net;
+} zmp_receipt;
+
+/* ---- errors (closed error set -> exhaustive result code) --------------- */
+
+typedef enum zmp_ledger_error {
+    ZMP_LEDGER_OK = 0,
+    ZMP_LEDGER_ERR_UNKNOWN_PERSON = 1,
+    ZMP_LEDGER_ERR_CURRENCY_MISMATCH = 2,
+    ZMP_LEDGER_ERR_INSUFFICIENT_FUNDS = 3,
+    ZMP_LEDGER_ERR_ALREADY_SETTLED = 4,
+} zmp_ledger_error;
+
+/* ---- sync event (tagged union for the callback channel) ---------------- */
+
+typedef enum zmp_sync_event_tag {
+    ZMP_SYNC_EVENT_EXPENSE_ADDED = 0,
+    ZMP_SYNC_EVENT_SETTLED = 1,
+} zmp_sync_event_tag;
+
+typedef struct zmp_sync_event {
+    zmp_sync_event_tag tag;
+    union {
+        struct {
+            zmp_person by;
+            zmp_money amount;
+        } expense_added;
+        zmp_receipt settled;
+    } data;
+} zmp_sync_event;
+
+/* Host-supplied trampoline: `ctx` is an opaque token the host owns
+ * (a retained Swift closure box / global JNI ref / JS callback id). */
+typedef void (*zmp_sync_listener_fn)(const zmp_sync_event *event, void *ctx);
+
+/* Async completion trampoline for `settle()` (§7: the boundary is plain
+ * callback-shaped C regardless of what each host turns it into). */
+typedef void (*zmp_settle_completion_fn)(zmp_ledger_error err, const zmp_receipt *receipt, void *ctx);
+
+/* ---- object handle (§4.1: opaque, generation-counted) ------------------ */
+
+/* A generation-counted (index, generation) pair packed into one u64
+ * (index in the low 32 bits, generation in the high 32) rather than an
+ * extern struct. Records below are passed *by const pointer*, never by
+ * value, for the same reason: aggregate-passing conventions for
+ * struct-by-value differ across wasm32/AArch64/x86-64 C ABIs (register
+ * splitting vs. indirect-by-pointer, chosen by struct size and field
+ * layout) in ways that would otherwise leak into every binding generator.
+ * A plain integer handle and pointer-passed records sidestep all of it —
+ * the same reason real record fields (Money, Person, Receipt) are never
+ * passed by value across this boundary either.
+ */
+typedef uint64_t zmp_handle;
+
+/* Lifetime: retain/release drive the runtime's refcount. Generated wrappers
+ * call these from Swift `deinit`, Kotlin `Cleaner`, and JS
+ * `FinalizationRegistry` — application code never calls them directly. */
+void zmp_ledger_retain(zmp_handle h);
+void zmp_ledger_release(zmp_handle h);
+
+/* Constructor. `group_name` is borrowed for the duration of the call. */
+zmp_ledger_error zmp_ledger_init(
+    const uint8_t *group_name_ptr, size_t group_name_len,
+    zmp_handle *out_handle
+);
+
+zmp_ledger_error zmp_ledger_add_person(zmp_handle h, const zmp_person *person);
+
+zmp_ledger_error zmp_ledger_add_expense(
+    zmp_handle h,
+    const zmp_person *paid_by,
+    const zmp_money *amount,
+    const zmp_person *split_among_ptr,
+    size_t split_among_len
+);
+
+zmp_ledger_error zmp_ledger_balance_of(zmp_handle h, const zmp_person *person, zmp_money *out_money);
+
+/* Fire-and-callback async: returns immediately, completion runs on the ZMP
+ * event loop (or a host-supplied dispatcher) and calls `on_done`. */
+void zmp_ledger_settle(zmp_handle h, zmp_settle_completion_fn on_done, void *ctx);
+
+void zmp_ledger_set_listener(zmp_handle h, zmp_sync_listener_fn listener, void *ctx);
+
+/* Runtime-allocated out params (receipts, strings) are freed via the paired
+ * free function — never by the host's own allocator. */
+void zmp_receipt_free(zmp_receipt *receipt);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* ZMP_LEDGER_ABI_H */

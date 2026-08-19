@@ -1,0 +1,228 @@
+{
+  "version": "0",
+  "source": "examples/core/api.zig",
+  "types": [
+    {
+      "name": "api.Currency",
+      "kind": "enum",
+      "fields": [],
+      "cases": [
+        {
+          "name": "usd"
+        },
+        {
+          "name": "eur"
+        },
+        {
+          "name": "chf"
+        }
+      ],
+      "variants": [],
+      "methods": []
+    },
+    {
+      "name": "api.Money",
+      "kind": "record",
+      "fields": [
+        {
+          "name": "cents",
+          "type_ref": "i64",
+          "is_list": false
+        },
+        {
+          "name": "currency",
+          "type_ref": "api.Currency",
+          "is_list": false
+        }
+      ],
+      "cases": [],
+      "variants": [],
+      "methods": []
+    },
+    {
+      "name": "api.Person",
+      "kind": "record",
+      "fields": [
+        {
+          "name": "id",
+          "type_ref": "string",
+          "is_list": false
+        },
+        {
+          "name": "display_name",
+          "type_ref": "string",
+          "is_list": false
+        }
+      ],
+      "cases": [],
+      "variants": [],
+      "methods": []
+    },
+    {
+      "name": "api.Receipt",
+      "kind": "record",
+      "fields": [
+        {
+          "name": "settlement_id",
+          "type_ref": "string",
+          "is_list": false
+        },
+        {
+          "name": "settled_at_unix_ms",
+          "type_ref": "i64",
+          "is_list": false
+        },
+        {
+          "name": "net",
+          "type_ref": "api.Money",
+          "is_list": false
+        }
+      ],
+      "cases": [],
+      "variants": [],
+      "methods": []
+    },
+    {
+      "name": "api.LedgerError",
+      "kind": "error_set",
+      "fields": [],
+      "cases": [
+        {
+          "name": "UnknownPerson"
+        },
+        {
+          "name": "CurrencyMismatch"
+        },
+        {
+          "name": "InsufficientFunds"
+        },
+        {
+          "name": "AlreadySettled"
+        }
+      ],
+      "variants": [],
+      "methods": []
+    },
+    {
+      "name": "api.SyncEvent",
+      "kind": "tagged_union",
+      "fields": [],
+      "cases": [],
+      "variants": [
+        {
+          "name": "expense_added",
+          "fields": [
+            {
+              "name": "by",
+              "type_ref": "api.Person",
+              "is_list": false
+            },
+            {
+              "name": "amount",
+              "type_ref": "api.Money",
+              "is_list": false
+            }
+          ]
+        },
+        {
+          "name": "settled",
+          "fields": [
+            {
+              "name": "settlement_id",
+              "type_ref": "string",
+              "is_list": false
+            },
+            {
+              "name": "settled_at_unix_ms",
+              "type_ref": "i64",
+              "is_list": false
+            },
+            {
+              "name": "net",
+              "type_ref": "api.Money",
+              "is_list": false
+            }
+          ]
+        }
+      ],
+      "methods": []
+    },
+    {
+      "name": "api.Ledger",
+      "kind": "object",
+      "fields": [],
+      "cases": [],
+      "variants": [],
+      "methods": [
+        {
+          "name": "addPerson",
+          "params": [
+            {
+              "name": "arg1",
+              "type_ref": "api.Person",
+              "is_list": false
+            }
+          ],
+          "return_type": "void",
+          "throws": "api.LedgerError",
+          "is_async": false,
+          "is_callback_registration": false
+        },
+        {
+          "name": "addExpense",
+          "params": [
+            {
+              "name": "arg1",
+              "type_ref": "api.Person",
+              "is_list": false
+            },
+            {
+              "name": "arg2",
+              "type_ref": "api.Money",
+              "is_list": false
+            },
+            {
+              "name": "arg3",
+              "type_ref": "api.Person",
+              "is_list": true
+            }
+          ],
+          "return_type": "void",
+          "throws": "api.LedgerError",
+          "is_async": false,
+          "is_callback_registration": false
+        },
+        {
+          "name": "balanceOf",
+          "params": [
+            {
+              "name": "arg1",
+              "type_ref": "api.Person",
+              "is_list": false
+            }
+          ],
+          "return_type": "api.Money",
+          "throws": "api.LedgerError",
+          "is_async": false,
+          "is_callback_registration": false
+        },
+        {
+          "name": "settle",
+          "params": [],
+          "return_type": "api.Receipt",
+          "throws": "api.LedgerError",
+          "is_async": true,
+          "is_callback_registration": false
+        },
+        {
+          "name": "onSync",
+          "params": [],
+          "return_type": "void",
+          "throws": null,
+          "is_async": false,
+          "is_callback_registration": true
+        }
+      ]
+    }
+  ]
+}
