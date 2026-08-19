@@ -19,7 +19,18 @@ pub const caps = @import("platform.zig").Capabilities{
     .has_threads = true,
     .blocking_forbidden = false,
     .has_native_wall_clock = true,
+    .has_file_io = true,
 };
+
+/// Real, but the *path* a caller passes in matters more here than on
+/// desktop Linux: Android's app-sandbox means only paths under this
+/// app's own data directory are writable, and getting that directory
+/// needs the cached-JNIEnv access this file's module doc already flags
+/// as Phase 2/3 scope. v0's `zmp.store` takes a caller-supplied path, so
+/// that's the caller's problem to solve today, not this function's.
+pub const readFileAlloc = shared.linux_syscall_fs.readFileAlloc;
+pub const writeFileAll = shared.linux_syscall_fs.writeFileAll;
+pub const deleteFile = shared.linux_syscall_fs.deleteFile;
 
 pub fn nowMs() i64 {
     // Same raw syscall as linux.zig — bionic vs glibc doesn't matter when

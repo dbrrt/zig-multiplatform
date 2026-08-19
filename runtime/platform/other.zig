@@ -15,7 +15,12 @@ pub const caps = @import("platform.zig").Capabilities{
     .has_threads = true,
     .blocking_forbidden = false,
     .has_native_wall_clock = true,
+    .has_file_io = true,
 };
+
+pub const readFileAlloc = shared.libc_fs.readFileAlloc;
+pub const writeFileAll = shared.libc_fs.writeFileAll;
+pub const deleteFile = shared.libc_fs.deleteFile;
 
 pub fn nowMs() i64 {
     // Portable-ish libc path; a target that can't satisfy this deserves

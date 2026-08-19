@@ -26,13 +26,25 @@ zmp — Zig Multiplatform CLI
                          manifest above has the wrong offsets for wasm32
   zmp web-test           Build the wasm target and run it end-to-end in Node
                          (examples/ledger/platforms/web/test/run.mjs)
+  zmp store-test         Build & run the zmp.store wasm host-import probe —
+                         proves save/load/delete work through a real
+                         host-import shim (zmp-std/store/test/*.mjs)
   zmp conformance        Build & run the native C ABI conformance test — the
                          same operation sequence generated.test.mjs runs
                          against wasm, run here against the host static lib
+  zmp init <name> <dir>  Scaffold a standalone ZMP project (the "Counter"
+                         starter domain) at <dir> — vendors the current
+                         runtime/zmp-std/genabi, builds and tests on its
+                         own with no dependency on this repo
+  zmp package web        Assemble a real, installable npm package for the
+                         web target (types stripped to plain JS via Node's
+                         module.stripTypeScriptTypes), pack it, install
+                         the tarball into a disposable project, and run
+                         it — proving the package actually works installed
 
-Phase 4+ scope, not yet implemented here: `zmp package` (XCFramework /
-AAR / npm tarball / JAR in one step) and `zmp init` (project scaffolding)
-— see the design doc's roadmap.
+Not attempted: `zmp package ios`/`android` (a real XCFramework/AAR needs
+Xcode/the Android SDK, unavailable in this sandbox) — see the design
+doc's roadmap.
 EOF
 }
 
@@ -56,6 +68,19 @@ case "$cmd" in
     ;;
   conformance)
     zig build conformance
+    ;;
+  store-test)
+    zig build store-probe-wasm
+    node zmp-std/store/test/wasm_store_probe.test.mjs
+    ;;
+  init)
+    ./tools/init/scaffold.sh "${2:-}" "${3:-}"
+    ;;
+  package)
+    case "${2:-}" in
+      web) ./tools/package/web.sh ;;
+      *) echo "usage: zmp package web   (ios/android need Xcode/the Android SDK, unavailable here)"; exit 1 ;;
+    esac
     ;;
   bindings-wasm32)
     zig build bindings-wasm32

@@ -61,6 +61,9 @@ pub const Capabilities = struct {
     blocking_forbidden: bool,
     /// std.time can read a wall clock without host support.
     has_native_wall_clock: bool,
+    /// `readFileAlloc`/`writeFileAll`/`deleteFile` are real on this
+    /// platform, not `NotImplementedOnThisPlatform` stubs.
+    has_file_io: bool,
 };
 
 pub const caps: Capabilities = impl.caps;
@@ -75,6 +78,23 @@ pub const nowMs = impl.nowMs;
 /// "x.dll", "libx.dylib") — comptime string math, used by packaging.
 pub const sharedLibFileName = impl.sharedLibFileName;
 
+/// Whole-file read/write/delete — the backend `zmp.store` persists
+/// through (§6). `NotImplementedOnThisPlatform` is a real, honest
+/// outcome, not a placeholder for "should work, untested": Windows
+/// returns it today because this codebase has no way to run a Windows
+/// binary and verify an ntdll-based implementation, and a *wrong* one
+/// would be worse than an explicit gap. `NotFound` on a missing path is
+/// not an error condition callers need to handle specially — `zmp.store`
+/// treats it as "nothing persisted yet".
+pub const FileError = error{
+    NotFound,
+    Failed,
+    NotImplementedOnThisPlatform,
+};
+pub const readFileAlloc = impl.readFileAlloc;
+pub const writeFileAll = impl.writeFileAll;
+pub const deleteFile = impl.deleteFile;
+
 comptime {
     // The "expect" side of expect/actual: every platform file must honor
     // the full contract. A new platform file that forgets one of these
@@ -83,6 +103,9 @@ comptime {
     if (!@hasDecl(impl, "caps")) @compileError("platform impl missing `caps`");
     if (!@hasDecl(impl, "nowMs")) @compileError("platform impl missing `nowMs`");
     if (!@hasDecl(impl, "sharedLibFileName")) @compileError("platform impl missing `sharedLibFileName`");
+    if (!@hasDecl(impl, "readFileAlloc")) @compileError("platform impl missing `readFileAlloc`");
+    if (!@hasDecl(impl, "writeFileAll")) @compileError("platform impl missing `writeFileAll`");
+    if (!@hasDecl(impl, "deleteFile")) @compileError("platform impl missing `deleteFile`");
 }
 
 const std = @import("std");
@@ -93,6 +116,20 @@ test "current platform resolves and honors the contract" {
     try std.testing.expect(current != .other or builtin.target.os.tag == .other);
     if (caps.blocking_forbidden) try std.testing.expect(!caps.has_threads);
     try std.testing.expect(impl.name.len > 0);
+}
+
+test "file I/O round-trips a real file where the platform supports it" {
+    if (!caps.has_file_io) return error.SkipZigTest;
+    const path = "/tmp/zmp_platform_file_io_test.bin";
+    defer deleteFile(path) catch {};
+
+    try writeFileAll(path, "hello from zmp.platform");
+    const read_back = try readFileAlloc(std.testing.allocator, path);
+    defer std.testing.allocator.free(read_back);
+    try std.testing.expectEqualStrings("hello from zmp.platform", read_back);
+
+    try deleteFile(path);
+    try std.testing.expectError(error.NotFound, readFileAlloc(std.testing.allocator, path));
 }
 
 test "shared library naming follows the platform convention" {

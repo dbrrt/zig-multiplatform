@@ -147,6 +147,28 @@ pub fn build(b: *std.Build) void {
     const wasm_step = b.step("wasm", "Build the wasm32-freestanding core for the web target");
     wasm_step.dependOn(&install_wasm.step);
 
+    // --- zmp.store's wasm host-import backend: a standalone probe ---
+    // Nothing in examples/ledger calls Store, so this is what actually
+    // proves zmp_host_store_get/_set/_delete work end to end — see
+    // zmp-std/store/wasm_store_probe.zig and the Node harness that runs it.
+    const store_probe_zmp = b.createModule(.{
+        .root_source_file = b.path("runtime/zmp.zig"),
+        .target = wasm_target,
+        .optimize = optimize,
+    });
+    const store_probe_mod = b.createModule(.{
+        .root_source_file = b.path("zmp-std/store/wasm_store_probe.zig"),
+        .target = wasm_target,
+        .optimize = optimize,
+    });
+    store_probe_mod.addImport("zmp", store_probe_zmp);
+    const store_probe_exe = b.addExecutable(.{ .name = "store_probe", .root_module = store_probe_mod });
+    store_probe_exe.entry = .disabled;
+    store_probe_exe.rdynamic = true;
+    const install_store_probe = b.addInstallArtifact(store_probe_exe, .{ .dest_dir = .{ .override = .{ .custom = "targets/wasm32-web" } } });
+    const store_probe_step = b.step("store-probe-wasm", "Build the wasm32-freestanding zmp.store host-import probe");
+    store_probe_step.dependOn(&install_store_probe.step);
+
     // --- genabi: comptime-reflects api.zig, emits zmp.abi.json (§3.1) ---
     //
     // Built for TWO targets, not one, because wire layout is target-

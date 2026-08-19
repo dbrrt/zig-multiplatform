@@ -12,7 +12,7 @@ still roadmap — so nothing here reads as more finished than it is.
 Run it yourself:
 
 ```
-./tools/zmp test              # 22 unit tests + the native conformance test below, all in one step
+./tools/zmp test               # 32 unit tests + the native conformance test below, all in one step
 ./tools/zmp build             # host-native static lib: zig-out/lib/libledger_core.a
 ./tools/zmp matrix            # cross-compiles the core for EVERY platform/arch row:
                               #   ios-aarch64, ios-sim-aarch64, macos-{aarch64,x86_64},
@@ -30,6 +30,9 @@ Run it yourself:
 ./tools/zmp gen swift         # generates .../ios/Sources/Ledger/Generated/Ledger.generated.swift
 ./tools/zmp gen kotlin        # generates .../android/.../Generated/Ledger.generated.kt
 ./tools/zmp gen all           # all three
+./tools/zmp init <name> <dir> # scaffold a standalone project — see the bullet below
+./tools/zmp package web       # assemble + pack + install + verify a real npm package
+./tools/zmp store-test        # proves zmp.store's wasm host-import backend works
 ```
 
 Then to prove the *generated* (not hand-written) TS binding actually works
@@ -88,7 +91,7 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   fix (§4.1 restated precisely): **records cross by const pointer, and
   the handle is a bare `u64`**, never a struct passed by value. See the
   comment on `zmp_handle` in `zmp_abi.h`.
-* **`zmp-std/{time/,serde/}`** — two of the eight §6 modules, one
+* **`zmp-std/{time/,serde/,store/}`** — three of the eight §6 modules, one
   directory per module so per-platform backends stay inside the module
   that needs them. `time` reads its clock through `zmp.platform.nowMs()`
   — no file in zmp-std switches on the target directly; that's the
@@ -96,6 +99,32 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   concrete proof that `toJson`/`fromJson` need no annotation or
   registration step — the kotlinx.serialization-without-a-compiler-plugin
   claim from §6.
+* **`zmp.store`, with real persistence** — `save`/`load` round-trip a
+  Store's entries through `zmp.platform`'s new file-I/O contract
+  (`readFileAlloc`/`writeFileAll`/`deleteFile`, added to the same
+  per-platform dispatcher §6 above describes): Linux and Android via raw
+  syscalls (no libc dependency — the same reasoning `nowMs` already
+  used), Apple and the `other.zig` fallback via plain libc, and
+  **wasm-freestanding via a host import** (`zmp_host_store_get`/`_set`/
+  `_delete`) matching `zmp_host_now_ms`'s exact pattern, since a browser
+  has no filesystem at all. Windows honestly returns
+  `error.NotImplementedOnThisPlatform` — a correct implementation needs
+  ntdll's object-attributes dance, and this codebase has no way to run a
+  compiled Windows binary to verify one, so a stub that admits the gap
+  beats a guess that might be silently wrong. Every real backend is
+  proven, not just declared: `runtime/platform/platform.zig`'s own test
+  round-trips a real file where `caps.has_file_io` is true; `zmp.store`'s
+  own tests save from one `Store` instance and load into a **separate**
+  one to prove actual file persistence, not just that one in-memory map
+  survived; and `zmp-std/store/wasm_store_probe.zig` — compiled to real
+  wasm32-freestanding and run under a JS `Map`-backed host-import shim in
+  `zmp-std/store/test/wasm_store_probe.test.mjs` (`./tools/zmp
+  store-test`) — proves the browser path specifically, since nothing in
+  the ledger example currently calls `Store`. Along the way this also
+  found and fixed a real *latent* bug: `wasm.zig`'s WASI clock branch
+  still called `std.time.milliTimestamp()`, an API this Zig release
+  removed, and it had compiled cleanly as unreachable dead code (nothing
+  calls `Instant.now()` while targeting `wasm32-wasi`) ever since.
 * **`examples/ledger/core/wire.zig`** — the C ABI's wire types
   (`ZmpMoney`, `ZmpPerson`, …) split into their own file so
   **`tools/genabi` reflects on them directly**, via `@offsetOf`/`@sizeOf`,
@@ -177,6 +206,37 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   (`zmp_receipt_free`) declared but never implemented. All four are
   fixed now. Run it: `./tools/zmp conformance` (also part of
   `./tools/zmp test`).
+* **`zmp init <name> <dir>`** — scaffolds a genuinely standalone ZMP
+  project: `tools/init/scaffold.sh` copies a small "Counter" starter
+  domain (`tools/init/template/`, deliberately smaller than the ledger
+  example — a plain record-free object with one error case, so there's
+  the least possible amount to read before replacing it) alongside a
+  vendored copy of the *current* `runtime/`, `zmp-std/`, and
+  `tools/genabi/main.zig`, plus a standalone `build.zig`. The result has
+  no dependency on this repo at all — verified by actually running it:
+  scaffold a project into `/tmp`, `cd` there, and `zig build test`
+  passes (12/12), `zig build` produces a native static library, and
+  `zig build bindings` correctly reflects the *second, independent*
+  `api.zig` into a real manifest — the concrete proof that genabi and
+  the runtime generalize beyond the one example this README otherwise
+  only ever shows.
+* **`zmp package web`** — assembles a real, installable npm package for
+  the ledger web binding, and *proves* it installs and works rather than
+  just asserting it: it runs `npm pack` to produce a real tarball,
+  `npm install`s that tarball into a disposable scratch project (no
+  reference back to this repo's source tree), and imports from the
+  installed copy to exercise the same construct/add-person/add-expense/
+  balance/settle sequence the other tests use. Assembling the package
+  surfaced a real constraint: shipping the raw generated `.ts` as `main`
+  fails immediately on install with
+  `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING` — Node's built-in type
+  stripping explicitly refuses to run on files under `node_modules`,
+  unlike a project's own local source. The fix uses Node's own public
+  `node:module` `stripTypeScriptTypes()` API to strip the `.ts` to plain
+  `.js` at pack time (no external `tsc`) for `main`, shipping the
+  original `.ts` alongside for `types` and for bundler/source consumers.
+  `zmp package ios`/`android` (a real XCFramework/AAR) still need Xcode/
+  the Android SDK, unavailable here.
 
 ## What's illustrative (generated or hand-written, not built/tested in this sandbox)
 
@@ -221,9 +281,15 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   (see `zmp_ledger_settle_sync` / the event queue above), but required
   the moment a real async backend lands and completion can no longer be
   assumed to have already happened by the time a call returns.
-* `zmp package`, `zmp init`, the binding-conformance test suite, and
-  everything in the design doc's Phase 3/4 (zmp.http, zmp.store, zmp.db,
-  a real epoll/kqueue/GCD-backed event loop, per-object locking for the
+* `zmp package ios`/`android` — a real XCFramework or AAR, which needs
+  Xcode or the Android SDK; `zmp package web`'s npm tarball is done (see
+  below).
+* `zmp.store`'s WASI backend specifically (native and wasm-freestanding
+  persistence are both done — see above; WASI needs `path_open`'s
+  rights/fd-table dance, not yet attempted) and Windows's file I/O (needs
+  ntdll, unverifiable without a way to run a compiled Windows binary
+  here). And the rest of the design doc's Phase 3/4 (zmp.http, zmp.db, a
+  real epoll/kqueue/GCD-backed event loop, per-object locking for the
   §4.3 threading contract).
 
 ## Repo layout
@@ -238,18 +304,22 @@ runtime/
   core/                  platform-INDEPENDENT: handle.zig, callback.zig,
                          future.zig, event_loop.zig (never import platform/*)
   platform/              one file per platform family behind a comptime dispatcher:
-    platform.zig         the dispatcher + the Capabilities contract ("expect")
-    apple.zig            macOS/iOS/tvOS/watchOS/visionOS ("actual": libSystem clock, .dylib, objc caps)
-    android.zig          bionic world: raw syscall clock, JNI capability
-    linux.zig            desktop/server posix baseline
-    windows.zig          ntdll clock, .dll naming
-    wasm.zig             browser + WASI: Date.now HOST IMPORT for the clock, blocking forbidden
+    platform.zig         the dispatcher + the Capabilities contract ("expect"): clock,
+                         shared-lib naming, and now readFileAlloc/writeFileAll/deleteFile
+    apple.zig            macOS/iOS/tvOS/watchOS/visionOS: libSystem clock + file I/O, .dylib
+    android.zig          bionic world: raw syscall clock + file I/O, JNI capability
+    linux.zig            desktop/server posix baseline: raw syscall clock + file I/O
+    windows.zig          ntdll clock; file I/O honestly NotImplementedOnThisPlatform (unverifiable here)
+    wasm.zig             browser + WASI: Date.now / zmp_host_store_* HOST IMPORTS for the
+                         clock/store (no filesystem at all on freestanding), blocking forbidden
     other.zig            fallback for targets without a dedicated file yet
-    shared.zig           helpers shared between platform files only
+    shared.zig           posix file-I/O helpers (raw syscalls + libc variants) shared across platform files
 zmp-std/
   std.zig                module index
   time/time.zig          Instant/Duration; clock via zmp.platform (never switches on target itself)
   serde/json.zig         comptime-derived JSON, no annotations
+  store/store.zig        key-value settings store, with real save/load persistence via zmp.platform
+  store/wasm_store_probe.zig + test/*.mjs   proves the wasm host-import backend works end to end
 examples/ledger/
   core/                  the shared core: api.zig (IDL-as-Zig), ledger.zig (logic),
                          lib.zig (C ABI impl), wire.zig (C ABI wire types, genabi reflects
@@ -268,8 +338,12 @@ tools/
   gen-ts/generate.mjs    manifest -> real, tested TypeScript binding
   gen-swift/generate.mjs manifest -> Swift types + stubbed method bodies
   gen-kotlin/generate.mjs manifest -> Kotlin types + stubbed method bodies
+  init/template/         the "Counter" starter domain `zmp init` scaffolds
+  init/scaffold.sh       copies the template + vendors runtime/zmp-std/genabi into a new project
+  package/web.sh         assembles, packs, installs, and verifies a real npm package
   zmp                    the CLI (a thin wrapper over `zig build` steps + the generators)
-build.zig                wires it all: `test` / `matrix` / `wasm` / `bindings` / `bindings-wasm32`
+build.zig                wires it all: `test` (includes conformance) / `matrix` / `wasm` /
+                         `bindings` / `bindings-wasm32` / `conformance` / `store-probe-wasm`
 ```
 
 Adding a platform is mechanical: one new file in `runtime/platform/`

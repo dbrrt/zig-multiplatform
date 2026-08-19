@@ -14,7 +14,30 @@ pub const caps = @import("platform.zig").Capabilities{
     .has_threads = true,
     .blocking_forbidden = false,
     .has_native_wall_clock = true,
+    .has_file_io = false,
 };
+
+/// Genuinely not implemented, not a "should work, untested" guess: a
+/// correct implementation needs the ntdll NtCreateFile/NtReadFile/
+/// NtWriteFile object-attributes dance (the same layer `nowMs` above
+/// already uses for the clock), and this codebase has no way to run a
+/// compiled Windows binary to verify one. `caps.has_file_io = false`
+/// lets a caller (`zmp.store`) check before calling instead of only
+/// discovering the gap from this error.
+pub fn readFileAlloc(alloc: std.mem.Allocator, path: []const u8) !([]u8) {
+    _ = alloc;
+    _ = path;
+    return error.NotImplementedOnThisPlatform;
+}
+pub fn writeFileAll(path: []const u8, data: []const u8) !void {
+    _ = path;
+    _ = data;
+    return error.NotImplementedOnThisPlatform;
+}
+pub fn deleteFile(path: []const u8) !void {
+    _ = path;
+    return error.NotImplementedOnThisPlatform;
+}
 
 pub fn nowMs() i64 {
     // RtlGetSystemTimePrecise: 100ns ticks since the Windows epoch
