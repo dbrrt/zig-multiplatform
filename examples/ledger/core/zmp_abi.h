@@ -1,6 +1,6 @@
 /*
  * GENERATED — do not edit by hand.
- * Source: examples/core/api.zig
+ * Source: examples/ledger/core/api.zig
  * Emitted by: zmp bindings --emit=c-header
  *
  * This is the one artifact every platform binding (Swift, JNI, WASM glue)
@@ -12,6 +12,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -120,10 +121,34 @@ zmp_ledger_error zmp_ledger_add_expense(
 zmp_ledger_error zmp_ledger_balance_of(zmp_handle h, const zmp_person *person, zmp_money *out_money);
 
 /* Fire-and-callback async: returns immediately, completion runs on the ZMP
- * event loop (or a host-supplied dispatcher) and calls `on_done`. */
+ * event loop (or a host-supplied dispatcher) and calls `on_done`. Requires
+ * a genuine C function pointer for `on_done` — usable from Swift/Kotlin,
+ * not directly from a JS host (see zmp_ledger_settle_sync below). */
 void zmp_ledger_settle(zmp_handle h, zmp_settle_completion_fn on_done, void *ctx);
 
+/* A wasm-specific alternative to zmp_ledger_settle: valid ONLY because
+ * the current event loop (runtime/core/event_loop.zig) is a synchronous
+ * FIFO drain, so by the time this call returns, completion has
+ * unconditionally already happened — see the full comment on this
+ * function in lib.zig. Starts settle(), drains the event loop, and
+ * writes the resolved receipt directly; no callback needed. This export
+ * must be removed once a real asynchronous event loop backend lands. */
+zmp_ledger_error zmp_ledger_settle_sync(zmp_handle h, zmp_receipt *out_receipt);
+
 void zmp_ledger_set_listener(zmp_handle h, zmp_sync_listener_fn listener, void *ctx);
+
+/* A wasm-specific alternative to zmp_ledger_set_listener, for the same
+ * reason zmp_ledger_settle_sync exists alongside zmp_ledger_settle: a JS
+ * host cannot supply a genuine C function pointer without a wasm
+ * indirect-call-table bridge (Phase 2+ scope). Call
+ * zmp_ledger_enable_event_queue once per handle, then poll
+ * zmp_ledger_drain_event after any mutating call — every event that
+ * fired synchronously during that call is already queued by the time
+ * it returns. Mutually exclusive with zmp_ledger_set_listener on the
+ * same handle (api.Ledger has exactly one listener slot); this v0
+ * does not guard against using both. */
+void zmp_ledger_enable_event_queue(zmp_handle h);
+bool zmp_ledger_drain_event(zmp_handle h, zmp_sync_event *out_event);
 
 /* Runtime-allocated out params (receipts, strings) are freed via the paired
  * free function — never by the host's own allocator. */

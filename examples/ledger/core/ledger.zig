@@ -6,6 +6,7 @@
 
 const std = @import("std");
 const zmp = @import("zmp");
+const zstd = @import("zmp_std");
 const api = @import("api.zig");
 
 const Balance = struct {
@@ -96,7 +97,10 @@ pub const Ledger = struct {
                 l.settlement_seq += 1;
                 const receipt = api.Receipt{
                     .settlement_id = "settlement-1", // v0: fixed id, real build allocates a uuid
-                    .settled_at_unix_ms = 0, // v0: wall clock wired in by the platform time backend
+                    // Stamped through zmp-std -> zmp.platform: std.time on
+                    // native targets, a Date.now host import on the browser
+                    // build (runtime/platform/wasm.zig).
+                    .settled_at_unix_ms = zstd.time.Instant.now().unix_ms,
                     .net = .{ .cents = 0, .currency = l.currency orelse .usd },
                 };
                 self_task.future.resolve(receipt);

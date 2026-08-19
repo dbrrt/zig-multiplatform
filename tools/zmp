@@ -13,13 +13,19 @@ usage() {
 zmp — Zig Multiplatform CLI
 
   zmp test               Run runtime, core, and zmp-std unit tests
-  zmp build              Build the native static library (examples/core)
+  zmp build              Build the native static library (examples/ledger/core)
+  zmp matrix             Cross-compile the core for every platform/arch row
+                         (iOS, iOS-sim, macOS, Android, Windows, Linux) into
+                         zig-out/targets/<platform-arch>/
   zmp wasm               Build the wasm32-freestanding web target
-  zmp bindings           Regenerate zmp.abi.json from examples/core/api.zig
+  zmp bindings           Regenerate zmp.abi.json (host layout: Swift/Kotlin/native)
   zmp bindings --check   Regenerate and diff against the committed copy;
                          exits nonzero on drift (wire this into CI)
+  zmp bindings-wasm32    Regenerate the WASM32-CORRECT manifest (4-byte
+                         pointers) that tools/gen-ts must use — the host
+                         manifest above has the wrong offsets for wasm32
   zmp web-test           Build the wasm target and run it end-to-end in Node
-                         (examples/web/test/run.mjs)
+                         (examples/ledger/platforms/web/test/run.mjs)
 
 Phase 4+ scope, not yet implemented here: `zmp package` (XCFramework /
 AAR / npm tarball / JAR in one step) and `zmp init` (project scaffolding)
@@ -35,10 +41,45 @@ case "$cmd" in
   build)
     zig build
     ;;
+  matrix)
+    zig build matrix
+    echo "per-platform artifacts:"
+    find zig-out/targets -type f | sort
+    ;;
   wasm)
     zig build wasm
-    cp zig-out/www/ledger_core.wasm examples/web/ledger_core.wasm
-    echo "wasm artifact: examples/web/ledger_core.wasm"
+    cp zig-out/targets/wasm32-web/ledger_core.wasm examples/ledger/platforms/web/ledger_core.wasm
+    echo "wasm artifact: examples/ledger/platforms/web/ledger_core.wasm"
+    ;;
+  bindings-wasm32)
+    zig build bindings-wasm32
+    node tools/genabi/run-wasm32.mjs tools/genabi/sample-output.wasm32.json
+    ;;
+  gen)
+    target="${2:-}"
+    manifest="tools/genabi/sample-output.json"
+    case "$target" in
+      ts)
+        zig build bindings-wasm32
+        node tools/genabi/run-wasm32.mjs tools/genabi/sample-output.wasm32.json
+        node tools/gen-ts/generate.mjs tools/genabi/sample-output.wasm32.json examples/ledger/platforms/web/src/generated/ledger.generated.ts
+        ;;
+      swift)
+        zig build bindings > "$manifest"
+        node tools/gen-swift/generate.mjs "$manifest" examples/ledger/platforms/ios/Sources/Ledger/Generated
+        ;;
+      kotlin)
+        zig build bindings > "$manifest"
+        node tools/gen-kotlin/generate.mjs "$manifest" examples/ledger/platforms/android/ledger/src/main/kotlin/com/example/ledger/Generated
+        ;;
+      all)
+        "$0" gen ts && "$0" gen swift && "$0" gen kotlin
+        ;;
+      *)
+        echo "usage: zmp gen <ts|swift|kotlin|all>"
+        exit 1
+        ;;
+    esac
     ;;
   bindings)
     if [[ "${2:-}" == "--check" ]]; then
@@ -58,8 +99,8 @@ case "$cmd" in
     ;;
   web-test)
     zig build wasm
-    cp zig-out/www/ledger_core.wasm examples/web/ledger_core.wasm
-    node examples/web/test/run.mjs
+    cp zig-out/targets/wasm32-web/ledger_core.wasm examples/ledger/platforms/web/ledger_core.wasm
+    node examples/ledger/platforms/web/test/run.mjs
     ;;
   *)
     usage

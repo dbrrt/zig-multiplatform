@@ -18,7 +18,11 @@ pub const caps = @import("platform.zig").Capabilities{
 };
 
 pub fn nowMs() i64 {
-    return std.time.milliTimestamp();
+    // Portable-ish libc path; a target that can't satisfy this deserves
+    // its own platform file rather than a deeper pile of fallbacks here.
+    var ts: std.c.timespec = undefined;
+    _ = std.c.clock_gettime(.REALTIME, &ts);
+    return @as(i64, ts.sec) * 1000 + @divTrunc(@as(i64, ts.nsec), 1_000_000);
 }
 
 pub fn sharedLibFileName(comptime base: []const u8) []const u8 {

@@ -4,7 +4,7 @@
 // ABI, and asserts on the result — no mocking, no simulated WASM.
 //
 // The wire layout below (handle as a bare i64, every record passed by
-// const pointer rather than by value) mirrors examples/core/zmp_abi.h —
+// const pointer rather than by value) mirrors examples/ledger/core/zmp_abi.h —
 // see that file's comment on `zmp_handle` for why records are never
 // passed by value: wasm32/AArch64/x86-64 lower small structs-by-value
 // differently (register-splitting vs. indirect), which is exactly the
@@ -17,7 +17,28 @@ import { strict as assert } from "node:assert";
 
 const wasmPath = fileURLToPath(new URL("../ledger_core.wasm", import.meta.url));
 const bytes = await readFile(wasmPath);
-const { instance } = await WebAssembly.instantiate(bytes, {});
+
+// The browser build has no wall clock of its own: runtime/platform/wasm.zig
+// declares `env.zmp_host_now_ms` as a wasm import, and instantiation FAILS
+// here if the host doesn't provide it — a loud error at load time instead
+// of a silently wrong timestamp. This is the per-platform isolation made
+// visible in the binary: `WebAssembly.Module.imports()` on this module
+// lists exactly this one function.
+await WebAssembly.instantiate(bytes, {}).then(
+  () => {
+    throw new Error("instantiation without the host clock should have failed");
+  },
+  () => {
+    console.log("✓ platform contract: instantiation without env.zmp_host_now_ms is rejected");
+  },
+);
+
+const hostImports = {
+  env: {
+    zmp_host_now_ms: () => Date.now(),
+  },
+};
+const { instance } = await WebAssembly.instantiate(bytes, hostImports);
 const exports = instance.exports;
 const memory = exports.memory;
 

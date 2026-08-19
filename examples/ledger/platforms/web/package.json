@@ -1,7 +1,7 @@
 {
   "name": "@example/ledger",
   "version": "0.1.0",
-  "description": "GENERATED npm package — `zmp package --target web` emits this: the compiled wasm32-freestanding core, ESM glue, and .d.ts, from examples/core/api.zig.",
+  "description": "GENERATED npm package — `zmp package --target web` emits this: the compiled wasm32-freestanding core, ESM glue, and .d.ts, from examples/ledger/core/api.zig.",
   "type": "module",
   "main": "./dist/ledger.js",
   "types": "./dist/ledger.d.ts",

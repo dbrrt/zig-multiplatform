@@ -1,0 +1,426 @@
+{
+  "version": "0",
+  "source": "examples/ledger/core/api.zig",
+  "handle_repr": "u64",
+  "types": [
+    {
+      "name": "api.Currency",
+      "kind": "enum",
+      "fields": [],
+      "cases": [
+        {
+          "name": "usd"
+        },
+        {
+          "name": "eur"
+        },
+        {
+          "name": "chf"
+        }
+      ],
+      "variants": [],
+      "methods": [],
+      "constructor": null,
+      "wire": {
+        "kind": "int_enum",
+        "total_size": 0,
+        "alignment": 0,
+        "fields": [],
+        "underlying_bits": 32,
+        "values": [
+          {
+            "name": "usd",
+            "value": 0
+          },
+          {
+            "name": "eur",
+            "value": 1
+          },
+          {
+            "name": "chf",
+            "value": 2
+          }
+        ]
+      }
+    },
+    {
+      "name": "api.Money",
+      "kind": "record",
+      "fields": [
+        {
+          "name": "cents",
+          "type_ref": "i64",
+          "is_list": false
+        },
+        {
+          "name": "currency",
+          "type_ref": "api.Currency",
+          "is_list": false
+        }
+      ],
+      "cases": [],
+      "variants": [],
+      "methods": [],
+      "constructor": null,
+      "wire": {
+        "kind": "record",
+        "total_size": 16,
+        "alignment": 8,
+        "fields": [
+          {
+            "name": "cents",
+            "offset": 0,
+            "size": 8
+          },
+          {
+            "name": "currency",
+            "offset": 8,
+            "size": 4
+          }
+        ],
+        "underlying_bits": 0,
+        "values": []
+      }
+    },
+    {
+      "name": "api.Person",
+      "kind": "record",
+      "fields": [
+        {
+          "name": "id",
+          "type_ref": "string",
+          "is_list": false
+        },
+        {
+          "name": "display_name",
+          "type_ref": "string",
+          "is_list": false
+        }
+      ],
+      "cases": [],
+      "variants": [],
+      "methods": [],
+      "constructor": null,
+      "wire": {
+        "kind": "record",
+        "total_size": 16,
+        "alignment": 4,
+        "fields": [
+          {
+            "name": "id_ptr",
+            "offset": 0,
+            "size": 4
+          },
+          {
+            "name": "id_len",
+            "offset": 4,
+            "size": 4
+          },
+          {
+            "name": "display_name_ptr",
+            "offset": 8,
+            "size": 4
+          },
+          {
+            "name": "display_name_len",
+            "offset": 12,
+            "size": 4
+          }
+        ],
+        "underlying_bits": 0,
+        "values": []
+      }
+    },
+    {
+      "name": "api.Receipt",
+      "kind": "record",
+      "fields": [
+        {
+          "name": "settlement_id",
+          "type_ref": "string",
+          "is_list": false
+        },
+        {
+          "name": "settled_at_unix_ms",
+          "type_ref": "i64",
+          "is_list": false
+        },
+        {
+          "name": "net",
+          "type_ref": "api.Money",
+          "is_list": false
+        }
+      ],
+      "cases": [],
+      "variants": [],
+      "methods": [],
+      "constructor": null,
+      "wire": {
+        "kind": "record",
+        "total_size": 32,
+        "alignment": 8,
+        "fields": [
+          {
+            "name": "settlement_id_ptr",
+            "offset": 0,
+            "size": 4
+          },
+          {
+            "name": "settlement_id_len",
+            "offset": 4,
+            "size": 4
+          },
+          {
+            "name": "settled_at_unix_ms",
+            "offset": 8,
+            "size": 8
+          },
+          {
+            "name": "net",
+            "offset": 16,
+            "size": 16
+          }
+        ],
+        "underlying_bits": 0,
+        "values": []
+      }
+    },
+    {
+      "name": "api.LedgerError",
+      "kind": "error_set",
+      "fields": [],
+      "cases": [
+        {
+          "name": "UnknownPerson"
+        },
+        {
+          "name": "CurrencyMismatch"
+        },
+        {
+          "name": "InsufficientFunds"
+        },
+        {
+          "name": "AlreadySettled"
+        }
+      ],
+      "variants": [],
+      "methods": [],
+      "constructor": null,
+      "wire": {
+        "kind": "int_enum",
+        "total_size": 0,
+        "alignment": 0,
+        "fields": [],
+        "underlying_bits": 32,
+        "values": [
+          {
+            "name": "ok",
+            "value": 0
+          },
+          {
+            "name": "unknown_person",
+            "value": 1
+          },
+          {
+            "name": "currency_mismatch",
+            "value": 2
+          },
+          {
+            "name": "insufficient_funds",
+            "value": 3
+          },
+          {
+            "name": "already_settled",
+            "value": 4
+          }
+        ]
+      }
+    },
+    {
+      "name": "api.SyncEvent",
+      "kind": "tagged_union",
+      "fields": [],
+      "cases": [],
+      "variants": [
+        {
+          "name": "expense_added",
+          "fields": [
+            {
+              "name": "by",
+              "type_ref": "api.Person",
+              "is_list": false
+            },
+            {
+              "name": "amount",
+              "type_ref": "api.Money",
+              "is_list": false
+            }
+          ]
+        },
+        {
+          "name": "settled",
+          "fields": [
+            {
+              "name": "settlement_id",
+              "type_ref": "string",
+              "is_list": false
+            },
+            {
+              "name": "settled_at_unix_ms",
+              "type_ref": "i64",
+              "is_list": false
+            },
+            {
+              "name": "net",
+              "type_ref": "api.Money",
+              "is_list": false
+            }
+          ]
+        }
+      ],
+      "methods": [],
+      "constructor": null,
+      "wire": {
+        "kind": "record",
+        "total_size": 72,
+        "alignment": 8,
+        "fields": [
+          {
+            "name": "tag",
+            "offset": 0,
+            "size": 4
+          },
+          {
+            "name": "by",
+            "offset": 4,
+            "size": 16
+          },
+          {
+            "name": "amount",
+            "offset": 24,
+            "size": 16
+          },
+          {
+            "name": "receipt",
+            "offset": 40,
+            "size": 32
+          }
+        ],
+        "underlying_bits": 0,
+        "values": []
+      }
+    },
+    {
+      "name": "api.LedgerInitError",
+      "kind": "error_set",
+      "fields": [],
+      "cases": [
+        {
+          "name": "OutOfMemory"
+        }
+      ],
+      "variants": [],
+      "methods": [],
+      "constructor": null,
+      "wire": null
+    },
+    {
+      "name": "api.Ledger",
+      "kind": "object",
+      "fields": [],
+      "cases": [],
+      "variants": [],
+      "methods": [
+        {
+          "name": "addPerson",
+          "params": [
+            {
+              "name": "arg1",
+              "type_ref": "api.Person",
+              "is_list": false
+            }
+          ],
+          "return_type": "void",
+          "throws": "api.LedgerError",
+          "is_async": false,
+          "is_callback_registration": false,
+          "callback_event_type": null
+        },
+        {
+          "name": "addExpense",
+          "params": [
+            {
+              "name": "arg1",
+              "type_ref": "api.Person",
+              "is_list": false
+            },
+            {
+              "name": "arg2",
+              "type_ref": "api.Money",
+              "is_list": false
+            },
+            {
+              "name": "arg3",
+              "type_ref": "api.Person",
+              "is_list": true
+            }
+          ],
+          "return_type": "void",
+          "throws": "api.LedgerError",
+          "is_async": false,
+          "is_callback_registration": false,
+          "callback_event_type": null
+        },
+        {
+          "name": "balanceOf",
+          "params": [
+            {
+              "name": "arg1",
+              "type_ref": "api.Person",
+              "is_list": false
+            }
+          ],
+          "return_type": "api.Money",
+          "throws": "api.LedgerError",
+          "is_async": false,
+          "is_callback_registration": false,
+          "callback_event_type": null
+        },
+        {
+          "name": "settle",
+          "params": [],
+          "return_type": "api.Receipt",
+          "throws": "api.LedgerError",
+          "is_async": true,
+          "is_callback_registration": false,
+          "callback_event_type": null
+        },
+        {
+          "name": "onSync",
+          "params": [],
+          "return_type": "void",
+          "throws": null,
+          "is_async": false,
+          "is_callback_registration": true,
+          "callback_event_type": "api.SyncEvent"
+        }
+      ],
+      "constructor": {
+        "name": "init",
+        "params": [
+          {
+            "name": "arg1",
+            "type_ref": "string",
+            "is_list": false
+          }
+        ],
+        "return_type": "api.Ledger",
+        "throws": "api.LedgerInitError",
+        "is_async": false,
+        "is_callback_registration": false,
+        "callback_event_type": null
+      },
+      "wire": null
+    }
+  ]
+}

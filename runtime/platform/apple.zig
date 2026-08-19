@@ -22,7 +22,12 @@ pub const caps = @import("platform.zig").Capabilities{
 };
 
 pub fn nowMs() i64 {
-    return std.time.milliTimestamp();
+    // Through libSystem's clock_gettime — on Apple platforms libSystem is
+    // always present, and as an extern call it costs the static archive
+    // nothing until the app links it on the Mac side.
+    var ts: std.c.timespec = undefined;
+    _ = std.c.clock_gettime(.REALTIME, &ts);
+    return @as(i64, ts.sec) * 1000 + @divTrunc(@as(i64, ts.nsec), 1_000_000);
 }
 
 pub fn sharedLibFileName(comptime base: []const u8) []const u8 {

@@ -1,134 +1,173 @@
 const std = @import("std");
 
-pub fn build(b: *std.Build) void {
-    const target = b.standardTargetOptions(.{});
-    const optimize = b.standardOptimizeOption(.{});
+/// The cross-compile matrix (`zig build matrix`): every platform/arch pair
+/// the ledger core is expected to build for, each landing in its own
+/// isolated output directory under zig-out/targets/<name>/. This is the
+/// §5 "platform backends" table made executable — a platform is supported
+/// exactly when its row here compiles.
+///
+/// All rows compile as *static libraries* from a Linux host with no
+/// platform SDK: Zig is the cross-compiler (§1). What still needs the
+/// real platform: linking a .dylib/XCFramework against Apple system libs
+/// (Mac + Xcode), packaging an AAR (Android SDK), signing — i.e. the
+/// steps after compilation, exactly as the design doc scopes it.
+const matrix_targets = [_]struct { name: []const u8, query: std.Target.Query }{
+    .{ .name = "linux-x86_64", .query = .{ .cpu_arch = .x86_64, .os_tag = .linux } },
+    .{ .name = "linux-aarch64", .query = .{ .cpu_arch = .aarch64, .os_tag = .linux } },
+    .{ .name = "windows-x86_64", .query = .{ .cpu_arch = .x86_64, .os_tag = .windows } },
+    .{ .name = "macos-aarch64", .query = .{ .cpu_arch = .aarch64, .os_tag = .macos } },
+    .{ .name = "macos-x86_64", .query = .{ .cpu_arch = .x86_64, .os_tag = .macos } },
+    .{ .name = "ios-aarch64", .query = .{ .cpu_arch = .aarch64, .os_tag = .ios } },
+    .{ .name = "ios-sim-aarch64", .query = .{ .cpu_arch = .aarch64, .os_tag = .ios, .abi = .simulator } },
+    .{ .name = "android-aarch64", .query = .{ .cpu_arch = .aarch64, .os_tag = .linux, .abi = .android } },
+    .{ .name = "android-x86_64", .query = .{ .cpu_arch = .x86_64, .os_tag = .linux, .abi = .android } },
+};
 
-    const zmp_mod = b.addModule("zmp", .{
+/// Wires the three-module dependency chain (zmp <- zmp_std <- ledger core)
+/// for one resolved target. Each target gets its own module instances —
+/// modules carry their target, so they cannot be shared across rows.
+fn coreModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) struct {
+    zmp: *std.Build.Module,
+    zmp_std: *std.Build.Module,
+    api: *std.Build.Module,
+    lib_root: *std.Build.Module,
+} {
+    const zmp = b.createModule(.{
         .root_source_file = b.path("runtime/zmp.zig"),
         .target = target,
         .optimize = optimize,
     });
-
-    const core_mod = b.addModule("ledger_core", .{
-        .root_source_file = b.path("examples/core/api.zig"),
+    const zmp_std = b.createModule(.{
+        .root_source_file = b.path("zmp-std/std.zig"),
         .target = target,
         .optimize = optimize,
     });
-    core_mod.addImport("zmp", zmp_mod);
+    zmp_std.addImport("zmp", zmp);
+    const api = b.createModule(.{
+        .root_source_file = b.path("examples/ledger/core/api.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    api.addImport("zmp", zmp);
+    api.addImport("zmp_std", zmp_std);
+    const lib_root = b.createModule(.{
+        .root_source_file = b.path("examples/ledger/core/lib.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    lib_root.addImport("zmp", zmp);
+    lib_root.addImport("zmp_std", zmp_std);
+    lib_root.addImport("api", api);
+    return .{ .zmp = zmp, .zmp_std = zmp_std, .api = api, .lib_root = lib_root };
+}
 
-    // --- native static/shared library, the artifact iOS/Android/desktop bind against ---
+/// Builds `genabi` for one target. Compiling it more than once (see
+/// `build`'s host + wasm32-wasi calls) is what makes the manifest's
+/// `wire` layout correct per-target instead of silently host-shaped.
+fn buildGenabi(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.Compile {
+    const mods = coreModules(b, target, optimize);
+    const root = b.createModule(.{
+        .root_source_file = b.path("tools/genabi/main.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    root.addImport("target_api", mods.api);
+    const wire_mod = b.createModule(.{
+        .root_source_file = b.path("examples/ledger/core/wire.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    root.addImport("target_wire", wire_mod);
+    return b.addExecutable(.{ .name = "genabi", .root_module = root });
+}
+
+pub fn build(b: *std.Build) void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+
+    // --- host-native static library (default `zig build`) ---
+    const host_mods = coreModules(b, target, optimize);
     const core_lib = b.addLibrary(.{
         .name = "ledger_core",
         .linkage = .static,
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("examples/core/lib.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
+        .root_module = host_mods.lib_root,
     });
-    core_lib.root_module.addImport("zmp", zmp_mod);
-    core_lib.root_module.addImport("api", core_mod);
     b.installArtifact(core_lib);
+
+    // --- cross-compile matrix: one isolated output dir per platform/arch ---
+    const matrix_step = b.step("matrix", "Cross-compile the core static lib for every supported platform/arch");
+    inline for (matrix_targets) |row| {
+        const row_target = b.resolveTargetQuery(row.query);
+        const row_mods = coreModules(b, row_target, optimize);
+        const row_lib = b.addLibrary(.{
+            .name = "ledger_core",
+            .linkage = .static,
+            .root_module = row_mods.lib_root,
+        });
+        const install = b.addInstallArtifact(row_lib, .{
+            .dest_dir = .{ .override = .{ .custom = "targets/" ++ row.name } },
+        });
+        matrix_step.dependOn(&install.step);
+    }
 
     // --- wasm32-freestanding build for the web target (§5.3) ---
     const wasm_target = b.resolveTargetQuery(.{
         .cpu_arch = .wasm32,
         .os_tag = .freestanding,
     });
-    const wasm_zmp_mod = b.addModule("zmp_wasm", .{
-        .root_source_file = b.path("runtime/zmp.zig"),
-        .target = wasm_target,
-        .optimize = optimize,
-    });
-    const wasm_core_mod = b.addModule("ledger_core_wasm", .{
-        .root_source_file = b.path("examples/core/api.zig"),
-        .target = wasm_target,
-        .optimize = optimize,
-    });
-    wasm_core_mod.addImport("zmp", wasm_zmp_mod);
-
+    const wasm_mods = coreModules(b, wasm_target, optimize);
     const wasm_lib = b.addExecutable(.{
         .name = "ledger_core",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("examples/core/lib.zig"),
-            .target = wasm_target,
-            .optimize = optimize,
-        }),
+        .root_module = wasm_mods.lib_root,
     });
-    wasm_lib.root_module.addImport("zmp", wasm_zmp_mod);
-    wasm_lib.root_module.addImport("api", wasm_core_mod);
     wasm_lib.entry = .disabled;
     wasm_lib.rdynamic = true;
-    const install_wasm = b.addInstallArtifact(wasm_lib, .{ .dest_dir = .{ .override = .{ .custom = "www" } } });
+    const install_wasm = b.addInstallArtifact(wasm_lib, .{ .dest_dir = .{ .override = .{ .custom = "targets/wasm32-web" } } });
 
     const wasm_step = b.step("wasm", "Build the wasm32-freestanding core for the web target");
     wasm_step.dependOn(&install_wasm.step);
 
     // --- genabi: comptime-reflects api.zig, emits zmp.abi.json (§3.1) ---
-    const genabi = b.addExecutable(.{
-        .name = "genabi",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("tools/genabi/main.zig"),
-            .target = b.graph.host,
-            .optimize = optimize,
-        }),
-    });
-    // genabi reflects on api.zig as data, so it imports it as a module too.
-    const genabi_api_mod = b.addModule("target_api", .{
-        .root_source_file = b.path("examples/core/api.zig"),
-        .target = b.graph.host,
-        .optimize = optimize,
-    });
-    const genabi_zmp_mod = b.addModule("target_zmp", .{
-        .root_source_file = b.path("runtime/zmp.zig"),
-        .target = b.graph.host,
-        .optimize = optimize,
-    });
-    genabi_api_mod.addImport("zmp", genabi_zmp_mod);
-    genabi.root_module.addImport("target_api", genabi_api_mod);
-
-    const genabi_run = b.addRunArtifact(genabi);
+    //
+    // Built for TWO targets, not one, because wire layout is target-
+    // dependent: a Person is 32 bytes with 8-byte pointers (every 64-bit
+    // platform — Swift/iOS, Kotlin/arm64 Android, native) but 16 bytes
+    // with wasm32's 4-byte pointers. A manifest genabi computed only for
+    // the host would silently hand the TS generator the wrong offsets —
+    // which is exactly the bug that motivated adding the wasm32-wasi
+    // build below (see tools/genabi/run-wasm32.mjs and the comment on
+    // `writeStdout` in tools/genabi/main.zig).
+    const genabi_host = buildGenabi(b, b.graph.host, optimize);
+    const genabi_run = b.addRunArtifact(genabi_host);
     if (b.args) |args| genabi_run.addArgs(args);
-    const genabi_step = b.step("bindings", "Regenerate zmp.abi.json from examples/core/api.zig");
+    const genabi_step = b.step("bindings", "Regenerate zmp.abi.json (host layout: Swift/Kotlin/native) from examples/ledger/core/api.zig");
     genabi_step.dependOn(&genabi_run.step);
 
-    // --- tests ---
-    const runtime_tests = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("runtime/zmp.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
-    });
-    const core_tests = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("examples/core/ledger.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
-    });
-    core_tests.root_module.addImport("zmp", zmp_mod);
-    const api_tests = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("examples/core/api.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
-    });
-    api_tests.root_module.addImport("zmp", zmp_mod);
+    const wasi_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
+    const genabi_wasi = buildGenabi(b, wasi_target, optimize);
+    const install_genabi_wasi = b.addInstallArtifact(genabi_wasi, .{ .dest_dir = .{ .override = .{ .custom = "targets/genabi-wasi" } } });
+    const genabi_wasi_step = b.step("bindings-wasm32", "Build genabi for wasm32-wasi (run it via tools/genabi/run-wasm32.mjs for the real wasm32 wire layout)");
+    genabi_wasi_step.dependOn(&install_genabi_wasi.step);
 
-    const std_tests = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("zmp-std/std.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
-    });
-
+    // --- tests: runtime, ledger core, api surface, zmp-std ---
     const test_step = b.step("test", "Run runtime, core, and zmp-std unit tests");
+
+    const test_mods = coreModules(b, target, optimize);
+    const runtime_tests = b.addTest(.{ .root_module = test_mods.zmp });
+    const std_tests = b.addTest(.{ .root_module = test_mods.zmp_std });
+    const api_tests = b.addTest(.{ .root_module = test_mods.api });
+
+    const ledger_mod = b.createModule(.{
+        .root_source_file = b.path("examples/ledger/core/ledger.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    ledger_mod.addImport("zmp", test_mods.zmp);
+    ledger_mod.addImport("zmp_std", test_mods.zmp_std);
+    const core_tests = b.addTest(.{ .root_module = ledger_mod });
+
     test_step.dependOn(&b.addRunArtifact(runtime_tests).step);
-    test_step.dependOn(&b.addRunArtifact(core_tests).step);
-    test_step.dependOn(&b.addRunArtifact(api_tests).step);
     test_step.dependOn(&b.addRunArtifact(std_tests).step);
+    test_step.dependOn(&b.addRunArtifact(api_tests).step);
+    test_step.dependOn(&b.addRunArtifact(core_tests).step);
 }

@@ -17,7 +17,12 @@ pub const caps = @import("platform.zig").Capabilities{
 };
 
 pub fn nowMs() i64 {
-    return std.time.milliTimestamp();
+    // RtlGetSystemTimePrecise: 100ns ticks since the Windows epoch
+    // (1601-01-01); std.time.epoch.windows is that epoch's offset from
+    // Unix time in seconds (negative).
+    const ticks: i64 = std.os.windows.ntdll.RtlGetSystemTimePrecise();
+    const windows_epoch_ms: i64 = std.time.epoch.windows * std.time.ms_per_s;
+    return @divTrunc(ticks, 10_000) + windows_epoch_ms;
 }
 
 pub fn sharedLibFileName(comptime base: []const u8) []const u8 {

@@ -22,7 +22,11 @@ pub const caps = @import("platform.zig").Capabilities{
 };
 
 pub fn nowMs() i64 {
-    return std.time.milliTimestamp();
+    // Same raw syscall as linux.zig — bionic vs glibc doesn't matter when
+    // libc isn't involved at all.
+    var ts: std.os.linux.timespec = undefined;
+    _ = std.os.linux.clock_gettime(.REALTIME, &ts);
+    return ts.sec * 1000 + @divTrunc(ts.nsec, 1_000_000);
 }
 
 pub fn sharedLibFileName(comptime base: []const u8) []const u8 {

@@ -1,6 +1,7 @@
 {
   "version": "0",
-  "source": "examples/core/api.zig",
+  "source": "examples/ledger/core/api.zig",
+  "handle_repr": "u64",
   "types": [
     {
       "name": "api.Currency",
@@ -18,7 +19,29 @@
         }
       ],
       "variants": [],
-      "methods": []
+      "methods": [],
+      "constructor": null,
+      "wire": {
+        "kind": "int_enum",
+        "total_size": 0,
+        "alignment": 0,
+        "fields": [],
+        "underlying_bits": 32,
+        "values": [
+          {
+            "name": "usd",
+            "value": 0
+          },
+          {
+            "name": "eur",
+            "value": 1
+          },
+          {
+            "name": "chf",
+            "value": 2
+          }
+        ]
+      }
     },
     {
       "name": "api.Money",
@@ -37,7 +60,27 @@
       ],
       "cases": [],
       "variants": [],
-      "methods": []
+      "methods": [],
+      "constructor": null,
+      "wire": {
+        "kind": "record",
+        "total_size": 16,
+        "alignment": 8,
+        "fields": [
+          {
+            "name": "cents",
+            "offset": 0,
+            "size": 8
+          },
+          {
+            "name": "currency",
+            "offset": 8,
+            "size": 4
+          }
+        ],
+        "underlying_bits": 0,
+        "values": []
+      }
     },
     {
       "name": "api.Person",
@@ -56,7 +99,37 @@
       ],
       "cases": [],
       "variants": [],
-      "methods": []
+      "methods": [],
+      "constructor": null,
+      "wire": {
+        "kind": "record",
+        "total_size": 32,
+        "alignment": 8,
+        "fields": [
+          {
+            "name": "id_ptr",
+            "offset": 0,
+            "size": 8
+          },
+          {
+            "name": "id_len",
+            "offset": 8,
+            "size": 8
+          },
+          {
+            "name": "display_name_ptr",
+            "offset": 16,
+            "size": 8
+          },
+          {
+            "name": "display_name_len",
+            "offset": 24,
+            "size": 8
+          }
+        ],
+        "underlying_bits": 0,
+        "values": []
+      }
     },
     {
       "name": "api.Receipt",
@@ -80,7 +153,37 @@
       ],
       "cases": [],
       "variants": [],
-      "methods": []
+      "methods": [],
+      "constructor": null,
+      "wire": {
+        "kind": "record",
+        "total_size": 40,
+        "alignment": 8,
+        "fields": [
+          {
+            "name": "settlement_id_ptr",
+            "offset": 0,
+            "size": 8
+          },
+          {
+            "name": "settlement_id_len",
+            "offset": 8,
+            "size": 8
+          },
+          {
+            "name": "settled_at_unix_ms",
+            "offset": 16,
+            "size": 8
+          },
+          {
+            "name": "net",
+            "offset": 24,
+            "size": 16
+          }
+        ],
+        "underlying_bits": 0,
+        "values": []
+      }
     },
     {
       "name": "api.LedgerError",
@@ -101,7 +204,37 @@
         }
       ],
       "variants": [],
-      "methods": []
+      "methods": [],
+      "constructor": null,
+      "wire": {
+        "kind": "int_enum",
+        "total_size": 0,
+        "alignment": 0,
+        "fields": [],
+        "underlying_bits": 32,
+        "values": [
+          {
+            "name": "ok",
+            "value": 0
+          },
+          {
+            "name": "unknown_person",
+            "value": 1
+          },
+          {
+            "name": "currency_mismatch",
+            "value": 2
+          },
+          {
+            "name": "insufficient_funds",
+            "value": 3
+          },
+          {
+            "name": "already_settled",
+            "value": 4
+          }
+        ]
+      }
     },
     {
       "name": "api.SyncEvent",
@@ -145,7 +278,51 @@
           ]
         }
       ],
-      "methods": []
+      "methods": [],
+      "constructor": null,
+      "wire": {
+        "kind": "record",
+        "total_size": 96,
+        "alignment": 8,
+        "fields": [
+          {
+            "name": "tag",
+            "offset": 0,
+            "size": 4
+          },
+          {
+            "name": "by",
+            "offset": 8,
+            "size": 32
+          },
+          {
+            "name": "amount",
+            "offset": 40,
+            "size": 16
+          },
+          {
+            "name": "receipt",
+            "offset": 56,
+            "size": 40
+          }
+        ],
+        "underlying_bits": 0,
+        "values": []
+      }
+    },
+    {
+      "name": "api.LedgerInitError",
+      "kind": "error_set",
+      "fields": [],
+      "cases": [
+        {
+          "name": "OutOfMemory"
+        }
+      ],
+      "variants": [],
+      "methods": [],
+      "constructor": null,
+      "wire": null
     },
     {
       "name": "api.Ledger",
@@ -166,7 +343,8 @@
           "return_type": "void",
           "throws": "api.LedgerError",
           "is_async": false,
-          "is_callback_registration": false
+          "is_callback_registration": false,
+          "callback_event_type": null
         },
         {
           "name": "addExpense",
@@ -190,7 +368,8 @@
           "return_type": "void",
           "throws": "api.LedgerError",
           "is_async": false,
-          "is_callback_registration": false
+          "is_callback_registration": false,
+          "callback_event_type": null
         },
         {
           "name": "balanceOf",
@@ -204,7 +383,8 @@
           "return_type": "api.Money",
           "throws": "api.LedgerError",
           "is_async": false,
-          "is_callback_registration": false
+          "is_callback_registration": false,
+          "callback_event_type": null
         },
         {
           "name": "settle",
@@ -212,7 +392,8 @@
           "return_type": "api.Receipt",
           "throws": "api.LedgerError",
           "is_async": true,
-          "is_callback_registration": false
+          "is_callback_registration": false,
+          "callback_event_type": null
         },
         {
           "name": "onSync",
@@ -220,9 +401,26 @@
           "return_type": "void",
           "throws": null,
           "is_async": false,
-          "is_callback_registration": true
+          "is_callback_registration": true,
+          "callback_event_type": "api.SyncEvent"
         }
-      ]
+      ],
+      "constructor": {
+        "name": "init",
+        "params": [
+          {
+            "name": "arg1",
+            "type_ref": "string",
+            "is_list": false
+          }
+        ],
+        "return_type": "api.Ledger",
+        "throws": "api.LedgerInitError",
+        "is_async": false,
+        "is_callback_registration": false,
+        "callback_event_type": null
+      },
+      "wire": null
     }
   ]
 }

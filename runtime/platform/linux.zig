@@ -17,7 +17,13 @@ pub const caps = @import("platform.zig").Capabilities{
 };
 
 pub fn nowMs() i64 {
-    return std.time.milliTimestamp();
+    // Direct syscall — no libc dependency, so the static lib links into
+    // anything. (Zig 0.16 moved the portable clock behind std.Io, which
+    // wants an Io instance; the platform layer is exactly where the raw
+    // per-OS call belongs instead.)
+    var ts: std.os.linux.timespec = undefined;
+    _ = std.os.linux.clock_gettime(.REALTIME, &ts);
+    return ts.sec * 1000 + @divTrunc(ts.nsec, 1_000_000);
 }
 
 pub fn sharedLibFileName(comptime base: []const u8) []const u8 {
