@@ -62,15 +62,17 @@ typedef enum zmp_sync_event_tag {
     ZMP_SYNC_EVENT_SETTLED = 1,
 } zmp_sync_event_tag;
 
+/* NOT a real C union, on purpose: `by`/`amount` and `receipt` are
+ * separate top-level fields, one per variant, all always present —
+ * simple, fixed alignment across every target's C ABI, at the cost of
+ * some wasted space when a fired event only populates one of them. Read
+ * `tag` first and only the fields that variant defined are meaningful;
+ * see wire.ZmpSyncEvent, this struct's Zig-side source of truth. */
 typedef struct zmp_sync_event {
     zmp_sync_event_tag tag;
-    union {
-        struct {
-            zmp_person by;
-            zmp_money amount;
-        } expense_added;
-        zmp_receipt settled;
-    } data;
+    zmp_person by;         /* meaningful when tag == ZMP_SYNC_EVENT_EXPENSE_ADDED */
+    zmp_money amount;      /* meaningful when tag == ZMP_SYNC_EVENT_EXPENSE_ADDED */
+    zmp_receipt receipt;    /* meaningful when tag == ZMP_SYNC_EVENT_SETTLED */
 } zmp_sync_event;
 
 /* Host-supplied trampoline: `ctx` is an opaque token the host owns
@@ -150,9 +152,18 @@ void zmp_ledger_set_listener(zmp_handle h, zmp_sync_listener_fn listener, void *
 void zmp_ledger_enable_event_queue(zmp_handle h);
 bool zmp_ledger_drain_event(zmp_handle h, zmp_sync_event *out_event);
 
-/* Runtime-allocated out params (receipts, strings) are freed via the paired
- * free function — never by the host's own allocator. */
-void zmp_receipt_free(zmp_receipt *receipt);
+/* Raw allocate/free pair: lets a host with no native heap of its own
+ * (the browser) stage bytes into this module's memory before calling in.
+ * Runtime-allocated out params are freed via the paired free function —
+ * never by the host's own allocator. */
+uint8_t *zmp_alloc(size_t len);
+void zmp_free(uint8_t *ptr, size_t len);
+
+/* Drains pending async work (settle callbacks registered via
+ * zmp_ledger_settle, event listeners fed through the queue below). A
+ * real native build drives this from a platform-appropriate scheduler;
+ * the wasm/web build calls it explicitly after every host-side await. */
+void zmp_run_event_loop(void);
 
 #ifdef __cplusplus
 }

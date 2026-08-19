@@ -12,13 +12,16 @@ still roadmap — so nothing here reads as more finished than it is.
 Run it yourself:
 
 ```
-./tools/zmp test              # 22/22 unit tests: runtime, platform layer, ledger core, api, zmp-std
+./tools/zmp test              # 22 unit tests + the native conformance test below, all in one step
 ./tools/zmp build             # host-native static lib: zig-out/lib/libledger_core.a
 ./tools/zmp matrix            # cross-compiles the core for EVERY platform/arch row:
                               #   ios-aarch64, ios-sim-aarch64, macos-{aarch64,x86_64},
                               #   android-{aarch64,x86_64}, windows-x86_64,
                               #   linux-{aarch64,x86_64} -> zig-out/targets/<row>/
 ./tools/zmp wasm              # wasm32-freestanding: examples/ledger/platforms/web/ledger_core.wasm
+./tools/zmp conformance        # a real C program exercising the native static lib through the
+                              # actual C ABI — the same operations generated.test.mjs runs against
+                              # wasm, proving §1's "one binary semantics everywhere" for real
 ./tools/zmp bindings          # comptime-reflects api.zig -> zmp.abi.json (host wire layout)
 ./tools/zmp bindings-wasm32   # the SAME reflection, but run as wasm32-wasi (Node WASI) so the
                               # wire offsets are correct for the actual wasm32 target — see §3.1a
@@ -151,6 +154,29 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   and `zmp_abi.h` as valid *only* because the event loop is synchronous
   today — a real epoll/kqueue/JS-microtask-backed event loop (Phase 2/3)
   removes these exports, not just replaces them with something faster.
+* **`examples/ledger/core/conformance.c`** — a real C program, compiled
+  by `zig cc` and linked against the native static library, that runs
+  the exact same operation sequence as `generated.test.mjs` (construct,
+  add a person, add an expense, query a balance, hit the unknown-person
+  error, settle, settle again and get `AlreadySettled`, release and
+  confirm the handle is dead) through the actual `zmp_abi.h` C ABI —
+  the concrete test of §1's "one binary semantics everywhere" claim,
+  and the first test of any kind to call `lib.zig`'s exported C
+  functions natively at all (`zig build test` exercises `ledger.zig`'s
+  domain logic directly; the wasm harness exercises the C ABI, but only
+  on wasm). It uses the real callback-based `zmp_ledger_settle` and
+  `zmp_ledger_set_listener` — genuine C function pointers, no bridge
+  needed on a native target — rather than the wasm-only `_sync`/queue
+  workarounds above. Writing it immediately found a real, standing bug:
+  `zmp_abi.h` declared `zmp_sync_event` as an actual C `union`, but the
+  Zig implementation (`wire.ZmpSyncEvent`) had always been the flat,
+  every-field-present struct described in its own comment — the header
+  was simply never updated to match. The same pass also found three
+  functions (`zmp_run_event_loop`, `zmp_alloc`, `zmp_free`) that existed
+  in `lib.zig` but were never declared in the header at all, and one
+  (`zmp_receipt_free`) declared but never implemented. All four are
+  fixed now. Run it: `./tools/zmp conformance` (also part of
+  `./tools/zmp test`).
 
 ## What's illustrative (generated or hand-written, not built/tested in this sandbox)
 
@@ -227,7 +253,8 @@ zmp-std/
 examples/ledger/
   core/                  the shared core: api.zig (IDL-as-Zig), ledger.zig (logic),
                          lib.zig (C ABI impl), wire.zig (C ABI wire types, genabi reflects
-                         these for real byte layout), zmp_abi.h (generated C header)
+                         these for real byte layout), zmp_abi.h (C header),
+                         conformance.c (native C ABI conformance test)
   platforms/
     ios/                 hand-written Ledger.swift/Marshal.swift + Generated/ (gen-swift output)
     android/              hand-written Ledger.kt/ledger_jni.c + Generated/ (gen-kotlin output)

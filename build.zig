@@ -94,6 +94,26 @@ pub fn build(b: *std.Build) void {
     });
     b.installArtifact(core_lib);
 
+    // --- binding-conformance test (§8.2): a real C program exercising the
+    // native static library through the actual zmp_abi.h C ABI, running
+    // the same sequence of operations examples/ledger/platforms/web/test/
+    // generated.test.mjs runs against the wasm build through the
+    // generated TS binding. This is what proves §1's "one binary
+    // semantics everywhere" claim rather than just asserting it — and,
+    // separately, the first test of any kind that calls lib.zig's
+    // exported C functions on the native target at all.
+    const conformance_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+    conformance_mod.addCSourceFile(.{ .file = b.path("examples/ledger/core/conformance.c"), .flags = &.{"-std=c11"} });
+    conformance_mod.addIncludePath(b.path("examples/ledger/core"));
+    conformance_mod.linkLibrary(core_lib);
+    const conformance_exe = b.addExecutable(.{
+        .name = "conformance",
+        .root_module = conformance_mod,
+    });
+    const run_conformance = b.addRunArtifact(conformance_exe);
+    const conformance_step = b.step("conformance", "Run the native C ABI conformance test against the host static library");
+    conformance_step.dependOn(&run_conformance.step);
+
     // --- cross-compile matrix: one isolated output dir per platform/arch ---
     const matrix_step = b.step("matrix", "Cross-compile the core static lib for every supported platform/arch");
     inline for (matrix_targets) |row| {
@@ -170,4 +190,5 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(std_tests).step);
     test_step.dependOn(&b.addRunArtifact(api_tests).step);
     test_step.dependOn(&b.addRunArtifact(core_tests).step);
+    test_step.dependOn(&run_conformance.step);
 }

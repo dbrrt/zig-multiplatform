@@ -26,6 +26,9 @@ zmp — Zig Multiplatform CLI
                          manifest above has the wrong offsets for wasm32
   zmp web-test           Build the wasm target and run it end-to-end in Node
                          (examples/ledger/platforms/web/test/run.mjs)
+  zmp conformance        Build & run the native C ABI conformance test — the
+                         same operation sequence generated.test.mjs runs
+                         against wasm, run here against the host static lib
 
 Phase 4+ scope, not yet implemented here: `zmp package` (XCFramework /
 AAR / npm tarball / JAR in one step) and `zmp init` (project scaffolding)
@@ -50,6 +53,9 @@ case "$cmd" in
     zig build wasm
     cp zig-out/targets/wasm32-web/ledger_core.wasm examples/ledger/platforms/web/ledger_core.wasm
     echo "wasm artifact: examples/ledger/platforms/web/ledger_core.wasm"
+    ;;
+  conformance)
+    zig build conformance
     ;;
   bindings-wasm32)
     zig build bindings-wasm32
