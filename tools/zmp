@@ -29,6 +29,9 @@ zmp — Zig Multiplatform CLI
   zmp store-test         Build & run the zmp.store wasm host-import probe —
                          proves save/load/delete work through a real
                          host-import shim (zmp-std/store/test/*.mjs)
+  zmp log-test           Build & run the zmp.log wasm host-import probe —
+                         proves debug/info/warn/error all round-trip
+                         through a real host-import shim (zmp-std/log/test/*.mjs)
   zmp conformance        Build & run the native C ABI conformance test — the
                          same operation sequence generated.test.mjs runs
                          against wasm, run here against the host static lib
@@ -72,6 +75,10 @@ case "$cmd" in
   store-test)
     zig build store-probe-wasm
     node zmp-std/store/test/wasm_store_probe.test.mjs
+    ;;
+  log-test)
+    zig build log-probe-wasm
+    node zmp-std/log/test/wasm_log_probe.test.mjs
     ;;
   init)
     ./tools/init/scaffold.sh "${2:-}" "${3:-}"

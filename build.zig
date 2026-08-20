@@ -169,6 +169,33 @@ pub fn build(b: *std.Build) void {
     const store_probe_step = b.step("store-probe-wasm", "Build the wasm32-freestanding zmp.store host-import probe");
     store_probe_step.dependOn(&install_store_probe.step);
 
+    // --- zmp.log's wasm host-import backend: a standalone probe ---
+    // Nothing in examples/ledger calls zmp.log either — same reasoning
+    // as the store probe above, for zmp_host_log this time.
+    const log_probe_zmp = b.createModule(.{
+        .root_source_file = b.path("runtime/zmp.zig"),
+        .target = wasm_target,
+        .optimize = optimize,
+    });
+    const log_probe_zmp_std = b.createModule(.{
+        .root_source_file = b.path("zmp-std/std.zig"),
+        .target = wasm_target,
+        .optimize = optimize,
+    });
+    log_probe_zmp_std.addImport("zmp", log_probe_zmp);
+    const log_probe_mod = b.createModule(.{
+        .root_source_file = b.path("zmp-std/log/wasm_log_probe.zig"),
+        .target = wasm_target,
+        .optimize = optimize,
+    });
+    log_probe_mod.addImport("zmp_std", log_probe_zmp_std);
+    const log_probe_exe = b.addExecutable(.{ .name = "log_probe", .root_module = log_probe_mod });
+    log_probe_exe.entry = .disabled;
+    log_probe_exe.rdynamic = true;
+    const install_log_probe = b.addInstallArtifact(log_probe_exe, .{ .dest_dir = .{ .override = .{ .custom = "targets/wasm32-web" } } });
+    const log_probe_step = b.step("log-probe-wasm", "Build the wasm32-freestanding zmp.log host-import probe");
+    log_probe_step.dependOn(&install_log_probe.step);
+
     // --- genabi: comptime-reflects api.zig, emits zmp.abi.json (§3.1) ---
     //
     // Built for TWO targets, not one, because wire layout is target-

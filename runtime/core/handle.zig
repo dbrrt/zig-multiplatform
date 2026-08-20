@@ -37,6 +37,17 @@ pub fn HandleTable(comptime T: type) type {
             generation: u32,
             refcount: u32,
             alive: bool,
+            /// §4.3's "exported objects are externally synchronized by
+            /// default" contract, made real: see `lock`/`unlock` below.
+            /// `std.Thread.Mutex` doesn't exist in this Zig release (it
+            /// moved behind the new `std.Io` runtime-instance
+            /// abstraction, same migration that affected file I/O — see
+            /// zmp-std/store's doc comment); this uses the still-plain
+            /// `std.atomic.Mutex` compare-and-swap primitive with a
+            /// yield-loop wait in `lock` below instead of a futex-based
+            /// blocking wait. Correct, just not wait-efficient under
+            /// heavy contention — a real gap, not glossed over.
+            mutex: std.atomic.Mutex = .unlocked,
         };
 
         alloc: std.mem.Allocator,
@@ -100,6 +111,49 @@ pub fn HandleTable(comptime T: type) type {
             }
         }
 
+        /// Locks the object behind `h` for the duration of one call —
+        /// this is what makes §4.3's default threading contract real
+        /// rather than aspirational. Every generated wrapper's call into
+        /// an exported method brackets it with `lock`/`unlock` (see
+        /// examples/ledger/core/lib.zig), so two threads calling the
+        /// same object's methods concurrently serialize instead of
+        /// racing. `zmp.exported(T)` marked with `zmp.threadsafe` (an
+        /// opt-out §4.3 names for objects that manage their own
+        /// synchronization) would skip this lock entirely — that
+        /// opt-out attribute itself is not yet implemented, only the
+        /// default path is.
+        ///
+        /// Silently a no-op on a stale/out-of-range handle: the caller's
+        /// own `get()` check is what reports that, not this function —
+        /// locking a handle that turns out to be dead would just mean
+        /// the subsequent `get()` returns null and no lock is ever held,
+        /// which is what already happens today by construction.
+        ///
+        /// Scope note: this serializes calls to the SAME object. It does
+        /// NOT make `create`/`release`/table growth thread-safe across
+        /// DIFFERENT objects — that would need a table-level lock (or a
+        /// lock-free slot allocator) guarding `slots`/`free_list`
+        /// mutation, which is a separate, undone concern.
+        pub fn lock(self: *Self, h: Handle) void {
+            if (h.index >= self.slots.items.len) return;
+            const slot = &self.slots.items[h.index];
+            // `std.atomic.spinLoopHint`, not `std.Thread.yield`: yield
+            // calls into `std.posix.errno`, which doesn't exist on
+            // wasm32-freestanding (no OS there at all) — a real target
+            // this codebase actually ships to, and this is core/*, which
+            // must compile identically on every one of them (see this
+            // file's own doc comment). A pure CPU hint has no such
+            // dependency and needs no OS underneath it.
+            while (!slot.mutex.tryLock()) {
+                std.atomic.spinLoopHint();
+            }
+        }
+
+        pub fn unlock(self: *Self, h: Handle) void {
+            if (h.index >= self.slots.items.len) return;
+            self.slots.items[h.index].mutex.unlock();
+        }
+
         pub fn count(self: *Self) usize {
             var n: usize = 0;
             for (self.slots.items) |s| {
@@ -140,6 +194,45 @@ test "handle table refcounting: release only frees at zero" {
     try testing.expect(table.get(h) != null);
     table.release(h); // refcount 1 -> 0, freed
     try testing.expect(table.get(h) == null);
+}
+
+test "lock/unlock genuinely serialize concurrent calls to the same handle" {
+    // The point of this test: WITHOUT the lock, N threads each doing
+    // "read value, increment, write value" M times on the same object
+    // race — some increments get lost when two threads read the same
+    // value before either writes back. Real std.Thread.spawn, not a
+    // simulation, so a regression here (removing the lock, or locking
+    // the wrong slot) has a real chance of being caught by a failing
+    // count rather than passing by luck.
+    const Widget = struct { n: i64 = 0 };
+    var table = HandleTable(Widget).init(testing.allocator);
+    defer table.deinit();
+    const h = try table.create(.{});
+
+    const thread_count = 8;
+    const increments_per_thread = 5000;
+
+    const Worker = struct {
+        fn run(t: *HandleTable(Widget), handle: Handle) void {
+            var i: usize = 0;
+            while (i < increments_per_thread) : (i += 1) {
+                t.lock(handle);
+                const obj = t.get(handle).?;
+                const current = obj.n;
+                std.Thread.yield() catch {}; // widen the race window on purpose
+                obj.n = current + 1;
+                t.unlock(handle);
+            }
+        }
+    };
+
+    var threads: [thread_count]std.Thread = undefined;
+    for (&threads) |*th| {
+        th.* = try std.Thread.spawn(.{}, Worker.run, .{ &table, h });
+    }
+    for (threads) |th| th.join();
+
+    try testing.expectEqual(@as(i64, thread_count * increments_per_thread), table.get(h).?.n);
 }
 
 test "handle table calls deinit exactly once at refcount zero" {

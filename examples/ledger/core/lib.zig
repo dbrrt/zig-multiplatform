@@ -101,7 +101,14 @@ export fn zmp_ledger_release(h: ZmpHandle) void {
 }
 
 export fn zmp_ledger_add_person(h: ZmpHandle, person: *const ZmpPerson) ZmpLedgerError {
-    const obj = ledgers.get(fromWireHandle(h)) orelse return .unknown_person;
+    const handle = fromWireHandle(h);
+    const obj = ledgers.get(handle) orelse return .unknown_person;
+    // §4.3: exported objects are externally synchronized by default —
+    // lock/unlock bracket every call into `obj` at this one boundary
+    // point, so every generated wrapper's calls get it automatically
+    // rather than each needing to remember to.
+    ledgers.lock(handle);
+    defer ledgers.unlock(handle);
     obj.addPerson(fromWirePerson(person.*)) catch return .insufficient_funds;
     return .ok;
 }
@@ -113,7 +120,10 @@ export fn zmp_ledger_add_expense(
     split_among_ptr: [*]const ZmpPerson,
     split_among_len: usize,
 ) ZmpLedgerError {
-    const obj = ledgers.get(fromWireHandle(h)) orelse return .unknown_person;
+    const handle = fromWireHandle(h);
+    const obj = ledgers.get(handle) orelse return .unknown_person;
+    ledgers.lock(handle);
+    defer ledgers.unlock(handle);
     var buf: [64]api.Person = undefined;
     const n = @min(split_among_len, buf.len);
     for (0..n) |i| buf[i] = fromWirePerson(split_among_ptr[i]);
@@ -126,7 +136,10 @@ export fn zmp_ledger_add_expense(
 }
 
 export fn zmp_ledger_balance_of(h: ZmpHandle, person: *const ZmpPerson, out_money: *ZmpMoney) ZmpLedgerError {
-    const obj = ledgers.get(fromWireHandle(h)) orelse return .unknown_person;
+    const handle = fromWireHandle(h);
+    const obj = ledgers.get(handle) orelse return .unknown_person;
+    ledgers.lock(handle);
+    defer ledgers.unlock(handle);
     const money = obj.balanceOf(fromWirePerson(person.*)) catch |err| return toWireError(err);
     out_money.* = toWireMoney(money);
     return .ok;
@@ -165,10 +178,20 @@ const SettleWait = struct {
 /// runtime/platform/*.zig backend eventually drives it from) works
 /// exactly as shown.
 export fn zmp_ledger_settle(h: ZmpHandle, on_done: ZmpSettleCompletionFn, ctx: ?*anyopaque) void {
-    const obj = ledgers.get(fromWireHandle(h)) orelse return;
+    const handle = fromWireHandle(h);
+    const obj = ledgers.get(handle) orelse return;
+    // Locks only the synchronous part of this call (posting the task).
+    // The completion callback itself runs later, from inside
+    // `zmp_run_event_loop`, decoupled from any handle-locked call — a
+    // real, undone gap in the §4.3 contract for the callback-based async
+    // path specifically. `zmp_ledger_settle_sync` below doesn't have
+    // this gap: it holds the lock across its own drain, since starting
+    // and completing happen in one call there.
+    ledgers.lock(handle);
     const fut = obj.settle(&event_loop);
+    ledgers.unlock(handle);
     const wait = alloc.create(SettleWait) catch return;
-    wait.* = .{ .handle = fromWireHandle(h), .on_done = on_done, .ctx = ctx };
+    wait.* = .{ .handle = handle, .on_done = on_done, .ctx = ctx };
     fut.onComplete(wait, SettleWait.fire) catch {};
 }
 
@@ -191,7 +214,16 @@ export fn zmp_ledger_settle(h: ZmpHandle, on_done: ZmpSettleCompletionFn, ctx: ?
 /// and this export must be removed — it would silently return whatever
 /// was resolved from a PREVIOUS call, not this one.
 export fn zmp_ledger_settle_sync(h: ZmpHandle, out_receipt: *ZmpReceipt) ZmpLedgerError {
-    const obj = ledgers.get(fromWireHandle(h)) orelse return .unknown_person;
+    const handle = fromWireHandle(h);
+    const obj = ledgers.get(handle) orelse return .unknown_person;
+    // Held across the drain too, not just the initiating call — safe
+    // because `event_loop` is shared across every object, but draining
+    // another object's pending task never tries to lock THIS object's
+    // mutex (its own SettleWait.fire doesn't call back into ledgers.lock
+    // at all), so there's no self-deadlock risk from holding this one
+    // while event_loop.run() executes.
+    ledgers.lock(handle);
+    defer ledgers.unlock(handle);
     const fut = obj.settle(&event_loop);
     event_loop.run();
     defer {

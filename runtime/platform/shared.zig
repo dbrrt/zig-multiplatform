@@ -8,6 +8,40 @@ pub fn posixSoName(comptime base: []const u8) []const u8 {
     return "lib" ++ base ++ ".so";
 }
 
+const LogLevel = @import("platform.zig").LogLevel;
+
+fn levelLabel(level: LogLevel) []const u8 {
+    return switch (level) {
+        .debug => "DEBUG",
+        .info => "INFO",
+        .warn => "WARN",
+        .err => "ERROR",
+    };
+}
+
+/// The pure, testable half of `logLine`: formats one line into `buf`,
+/// truncating the message rather than failing if it doesn't fit — a
+/// logging call should never be able to crash its caller over a long
+/// message. Shared by every native backend's `logLine` (they differ
+/// only in how the formatted bytes actually get written out).
+pub fn formatLogLine(buf: []u8, level: LogLevel, tag: []const u8, message: []const u8) []const u8 {
+    return std.fmt.bufPrint(buf, "[{s}] {s}: {s}\n", .{ levelLabel(level), tag, message }) catch buf;
+}
+
+const testing = std.testing;
+
+test "formatLogLine formats level, tag, and message on one line" {
+    var buf: [128]u8 = undefined;
+    const line = formatLogLine(&buf, .warn, "auth", "token expired");
+    try testing.expectEqualStrings("[WARN] auth: token expired\n", line);
+}
+
+test "formatLogLine truncates rather than failing on an oversized message" {
+    var buf: [16]u8 = undefined;
+    const line = formatLogLine(&buf, .err, "x", "this message is far too long to fit in the buffer");
+    try testing.expect(line.len <= buf.len);
+}
+
 /// Whole-file read/write/delete via raw Linux syscalls — no libc
 /// dependency, so a static lib built from this links into anything.
 /// Shared by linux.zig and android.zig: same kernel, same syscalls, even
@@ -67,6 +101,18 @@ pub const linux_syscall_fs = struct {
         const rc: isize = @bitCast(std.os.linux.unlink(path_z));
         if (rc < 0) return error.NotFound;
     }
+
+    pub fn logLine(level: LogLevel, tag: []const u8, message: []const u8) void {
+        var buf: [1024]u8 = undefined;
+        const line = formatLogLine(&buf, level, tag, message);
+        var written: usize = 0;
+        while (written < line.len) {
+            const n = std.os.linux.write(2, line[written..].ptr, line.len - written);
+            const signed_n: isize = @bitCast(n);
+            if (signed_n <= 0) return; // best-effort: a broken stderr fd shouldn't propagate as an error
+            written += @intCast(signed_n);
+        }
+    }
 };
 
 /// Same contract, implemented against plain libc (`std.c`) — for
@@ -121,5 +167,16 @@ pub const libc_fs = struct {
         var path_buf: [std.fs.max_path_bytes:0]u8 = undefined;
         const path_z = try pathZ(&path_buf, path);
         if (std.c.unlink(path_z) != 0) return error.NotFound;
+    }
+
+    pub fn logLine(level: LogLevel, tag: []const u8, message: []const u8) void {
+        var buf: [1024]u8 = undefined;
+        const line = formatLogLine(&buf, level, tag, message);
+        var written: usize = 0;
+        while (written < line.len) {
+            const n = std.c.write(2, line[written..].ptr, line.len - written);
+            if (n <= 0) return;
+            written += @intCast(n);
+        }
     }
 };

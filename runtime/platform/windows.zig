@@ -51,3 +51,18 @@ pub fn nowMs() i64 {
 pub fn sharedLibFileName(comptime base: []const u8) []const u8 {
     return base ++ ".dll";
 }
+
+/// A silent no-op, not an error return: `zmp.platform.logLine` has no
+/// error channel at all (see its doc comment — a logging call should
+/// never be able to fail its caller), so there's no honest way to
+/// surface "not implemented" here the way file I/O does. Real output
+/// via `WriteFile(GetStdHandle(STD_ERROR_HANDLE), ...)` is
+/// straightforward Win32, genuinely simpler than the file-I/O gap above
+/// — but still unverifiable without a way to run a compiled Windows
+/// binary in this codebase, so it stays undone rather than shipped
+/// unverified.
+pub fn logLine(level: @import("platform.zig").LogLevel, tag: []const u8, message: []const u8) void {
+    _ = level;
+    _ = tag;
+    _ = message;
+}

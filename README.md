@@ -12,7 +12,7 @@ still roadmap — so nothing here reads as more finished than it is.
 Run it yourself:
 
 ```
-./tools/zmp test               # 32 unit tests + the native conformance test below, all in one step
+./tools/zmp test               # 37 unit tests + the native conformance test below, all in one step
 ./tools/zmp build             # host-native static lib: zig-out/lib/libledger_core.a
 ./tools/zmp matrix            # cross-compiles the core for EVERY platform/arch row:
                               #   ios-aarch64, ios-sim-aarch64, macos-{aarch64,x86_64},
@@ -33,6 +33,7 @@ Run it yourself:
 ./tools/zmp init <name> <dir> # scaffold a standalone project — see the bullet below
 ./tools/zmp package web       # assemble + pack + install + verify a real npm package
 ./tools/zmp store-test        # proves zmp.store's wasm host-import backend works
+./tools/zmp log-test           # proves zmp.log's wasm host-import backend works
 ```
 
 Then to prove the *generated* (not hand-written) TS binding actually works
@@ -91,14 +92,30 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   fix (§4.1 restated precisely): **records cross by const pointer, and
   the handle is a bare `u64`**, never a struct passed by value. See the
   comment on `zmp_handle` in `zmp_abi.h`.
-* **`zmp-std/{time/,serde/,store/}`** — three of the eight §6 modules, one
-  directory per module so per-platform backends stay inside the module
-  that needs them. `time` reads its clock through `zmp.platform.nowMs()`
-  — no file in zmp-std switches on the target directly; that's the
-  layering rule the platform directory enforces. `serde/json.zig` is the
-  concrete proof that `toJson`/`fromJson` need no annotation or
-  registration step — the kotlinx.serialization-without-a-compiler-plugin
-  claim from §6.
+* **`zmp-std/{time/,serde/,store/,log/}`** — four of the eight §6
+  modules, one directory per module so per-platform backends stay inside
+  the module that needs them. `time` reads its clock through
+  `zmp.platform.nowMs()` — no file in zmp-std switches on the target
+  directly; that's the layering rule the platform directory enforces.
+  `serde/json.zig` is the concrete proof that `toJson`/`fromJson` need no
+  annotation or registration step — the
+  kotlinx.serialization-without-a-compiler-plugin claim from §6.
+* **`zmp.log`** — the Kermit/Napier analogue, leveled/tagged/`fmt`-style
+  logging through `zmp.platform.logLine`: real stderr output on
+  Linux/Android (raw syscall)/Apple/`other.zig` (libc), a
+  `console.debug`/`info`/`warn`/`error`-shaped host import
+  (`zmp_host_log`) on the browser, a genuine WASI `fd_write`, and a
+  documented no-op on Windows (logging has no error channel at all —
+  see its doc comment — so there's no honest way to surface "not
+  implemented" the way file I/O does; still unverifiable without a way
+  to run a compiled Windows binary here). Proven at both the pure-
+  formatting level (`shared.formatLogLine`'s own tests) and the
+  wasm-host-import level: `zmp-std/log/wasm_log_probe.zig`, compiled to
+  real `wasm32-freestanding` and run under a JS shim
+  (`./tools/zmp log-test`), asserts all four levels arrive with the
+  right tag and correctly `fmt`-formatted message — the same "nothing
+  in the ledger example calls this yet, so a standalone probe is what
+  actually proves the host-import path" reasoning as `zmp.store`'s probe.
 * **`zmp.store`, with real persistence** — `save`/`load` round-trip a
   Store's entries through `zmp.platform`'s new file-I/O contract
   (`readFileAlloc`/`writeFileAll`/`deleteFile`, added to the same
@@ -125,6 +142,30 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   still called `std.time.milliTimestamp()`, an API this Zig release
   removed, and it had compiled cleanly as unreachable dead code (nothing
   calls `Instant.now()` while targeting `wasm32-wasi`) ever since.
+* **Per-object locking, making §4.3's threading contract real** —
+  `runtime/core/handle.zig`'s `HandleTable` gained a `lock`/`unlock`
+  pair (one `std.atomic.Mutex` per slot; `std.Thread.Mutex` doesn't
+  exist in this Zig release, moved behind the same `std.Io`
+  runtime-instance abstraction that blocked plain file I/O — see
+  `zmp.store`'s note above), and `lib.zig` brackets every call into an
+  exported object with it. This is proven at two levels, not just
+  declared: `handle.zig`'s own test spawns 8 real `std.Thread`s doing
+  40,000 increments total on one handle and asserts the exact count —
+  and, to make the point unmissable, first confirmed the test can
+  actually fail: running the identical test with the lock calls removed
+  produced 7,996 instead of 40,000 (a genuine lost-update race, not a
+  hypothetical one). `conformance.c` then proves the same thing through
+  the real C ABI with actual POSIX threads — 8 pthreads × 2,000 calls
+  each of `zmp_ledger_add_expense` on one handle, landing on the exact
+  expected balance. The honest gap that's left: `zmp_ledger_settle`'s
+  completion callback runs later, from inside `zmp_run_event_loop`,
+  decoupled from any handle-locked call — stated plainly in `lib.zig`
+  and the roadmap below rather than papered over. Fixing the lock
+  itself also surfaced a real bug: the naive `std.Thread.yield()`-based
+  spin-wait broke the `wasm32-freestanding` build outright
+  (`std.Thread.yield` needs `std.posix.errno`, which doesn't exist with
+  no OS underneath at all) — replaced with the portable
+  `std.atomic.spinLoopHint()`, which needs none.
 * **`examples/ledger/core/wire.zig`** — the C ABI's wire types
   (`ZmpMoney`, `ZmpPerson`, …) split into their own file so
   **`tools/genabi` reflects on them directly**, via `@offsetOf`/`@sizeOf`,
@@ -288,9 +329,17 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   persistence are both done — see above; WASI needs `path_open`'s
   rights/fd-table dance, not yet attempted) and Windows's file I/O (needs
   ntdll, unverifiable without a way to run a compiled Windows binary
-  here). And the rest of the design doc's Phase 3/4 (zmp.http, zmp.db, a
-  real epoll/kqueue/GCD-backed event loop, per-object locking for the
-  §4.3 threading contract).
+  here).
+* The async-completion half of §4.3's threading contract: per-object
+  locking for synchronous calls is done (see above), but
+  `zmp_ledger_settle`'s completion callback still runs from inside
+  `zmp_run_event_loop`, decoupled from any handle-locked call — a real,
+  documented gap in `lib.zig` for the callback-based async path
+  specifically (`zmp_ledger_settle_sync` doesn't have it, since it holds
+  the lock across its own drain). And the rest of the design doc's
+  Phase 3/4 (zmp.http, zmp.db, a real epoll/kqueue/GCD-backed event
+  loop — the current one is a synchronous FIFO drain, not genuinely
+  asynchronous).
 
 ## Repo layout
 
@@ -313,13 +362,15 @@ runtime/
     wasm.zig             browser + WASI: Date.now / zmp_host_store_* HOST IMPORTS for the
                          clock/store (no filesystem at all on freestanding), blocking forbidden
     other.zig            fallback for targets without a dedicated file yet
-    shared.zig           posix file-I/O helpers (raw syscalls + libc variants) shared across platform files
+    shared.zig           posix file-I/O + logLine helpers (raw syscalls + libc variants) shared across platform files
 zmp-std/
   std.zig                module index
   time/time.zig          Instant/Duration; clock via zmp.platform (never switches on target itself)
   serde/json.zig         comptime-derived JSON, no annotations
   store/store.zig        key-value settings store, with real save/load persistence via zmp.platform
   store/wasm_store_probe.zig + test/*.mjs   proves the wasm host-import backend works end to end
+  log/log.zig            leveled/tagged/fmt-style logging via zmp.platform.logLine
+  log/wasm_log_probe.zig + test/*.mjs       proves the wasm host-import backend works end to end
 examples/ledger/
   core/                  the shared core: api.zig (IDL-as-Zig), ledger.zig (logic),
                          lib.zig (C ABI impl), wire.zig (C ABI wire types, genabi reflects
@@ -343,7 +394,7 @@ tools/
   package/web.sh         assembles, packs, installs, and verifies a real npm package
   zmp                    the CLI (a thin wrapper over `zig build` steps + the generators)
 build.zig                wires it all: `test` (includes conformance) / `matrix` / `wasm` /
-                         `bindings` / `bindings-wasm32` / `conformance` / `store-probe-wasm`
+                         `bindings` / `bindings-wasm32` / `conformance` / `store-probe-wasm` / `log-probe-wasm`
 ```
 
 Adding a platform is mechanical: one new file in `runtime/platform/`

@@ -95,6 +95,17 @@ pub const readFileAlloc = impl.readFileAlloc;
 pub const writeFileAll = impl.writeFileAll;
 pub const deleteFile = impl.deleteFile;
 
+/// The `zmp.log` backend (Kermit/Napier's analogue, §6): one already-
+/// formatted line out to wherever this platform's structured log goes.
+/// Best-effort by design, like every real logging library — there's no
+/// error return, because a logging failure should never be the thing
+/// that takes down the caller. Native targets write to stderr; wasm
+/// forwards to a host import (`console.log`/`warn`/`error` in a real
+/// browser); Windows is a documented no-op for the same
+/// can't-verify-it-here reason as its file I/O.
+pub const LogLevel = enum { debug, info, warn, err };
+pub const logLine = impl.logLine;
+
 comptime {
     // The "expect" side of expect/actual: every platform file must honor
     // the full contract. A new platform file that forgets one of these
@@ -106,6 +117,7 @@ comptime {
     if (!@hasDecl(impl, "readFileAlloc")) @compileError("platform impl missing `readFileAlloc`");
     if (!@hasDecl(impl, "writeFileAll")) @compileError("platform impl missing `writeFileAll`");
     if (!@hasDecl(impl, "deleteFile")) @compileError("platform impl missing `deleteFile`");
+    if (!@hasDecl(impl, "logLine")) @compileError("platform impl missing `logLine`");
 }
 
 const std = @import("std");
@@ -130,6 +142,17 @@ test "file I/O round-trips a real file where the platform supports it" {
 
     try deleteFile(path);
     try std.testing.expectError(error.NotFound, readFileAlloc(std.testing.allocator, path));
+}
+
+test "logLine is callable without crashing (best-effort: no return value to assert on)" {
+    // formatLogLine in shared.zig is where the actual formatting gets a
+    // real assertion; this just proves the per-platform write path
+    // (stderr, a host import, or Windows's documented no-op) doesn't
+    // panic or hang for any of the levels a real caller would use.
+    logLine(.debug, "platform-test", "hello from a debug line");
+    logLine(.info, "platform-test", "hello from an info line");
+    logLine(.warn, "platform-test", "hello from a warn line");
+    logLine(.err, "platform-test", "hello from an error line");
 }
 
 test "shared library naming follows the platform convention" {

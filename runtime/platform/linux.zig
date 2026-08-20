@@ -20,6 +20,7 @@ pub const caps = @import("platform.zig").Capabilities{
 pub const readFileAlloc = shared.linux_syscall_fs.readFileAlloc;
 pub const writeFileAll = shared.linux_syscall_fs.writeFileAll;
 pub const deleteFile = shared.linux_syscall_fs.deleteFile;
+pub const logLine = shared.linux_syscall_fs.logLine;
 
 pub fn nowMs() i64 {
     // Direct syscall — no libc dependency, so the static lib links into

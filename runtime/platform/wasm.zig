@@ -13,6 +13,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const shared = @import("shared.zig");
 
 pub const name = "wasm";
 
@@ -94,4 +95,24 @@ pub fn writeFileAll(path: []const u8, data: []const u8) !void {
 pub fn deleteFile(path: []const u8) !void {
     if (is_wasi) return error.NotImplementedOnThisPlatform;
     zmp_host_store_delete(path.ptr, path.len);
+}
+
+/// Host-provided logging for the browser build — `console.log`/`warn`/
+/// `error`, chosen by `level`, is the real destination; there is no
+/// stderr in a browser tab at all. WASI, unlike the store above, has a
+/// straightforward `fd_write`-to-stderr path already proven in
+/// tools/genabi/main.zig's `writeStdout`, so it gets a real
+/// implementation here rather than another `NotImplementedOnThisPlatform`.
+extern "env" fn zmp_host_log(level: i32, tag_ptr: [*]const u8, tag_len: usize, msg_ptr: [*]const u8, msg_len: usize) void;
+
+pub fn logLine(level: @import("platform.zig").LogLevel, tag: []const u8, message: []const u8) void {
+    if (is_wasi) {
+        var buf: [1024]u8 = undefined;
+        const line = shared.formatLogLine(&buf, level, tag, message);
+        const iov = [1]std.os.wasi.ciovec_t{.{ .base = line.ptr, .len = line.len }};
+        var nwritten: usize = 0;
+        _ = std.os.wasi.fd_write(2, &iov, 1, &nwritten);
+        return;
+    }
+    zmp_host_log(@intFromEnum(level), tag.ptr, tag.len, message.ptr, message.len);
 }

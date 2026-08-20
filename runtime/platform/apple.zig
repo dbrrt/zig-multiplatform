@@ -26,6 +26,7 @@ pub const caps = @import("platform.zig").Capabilities{
 pub const readFileAlloc = shared.libc_fs.readFileAlloc;
 pub const writeFileAll = shared.libc_fs.writeFileAll;
 pub const deleteFile = shared.libc_fs.deleteFile;
+pub const logLine = shared.libc_fs.logLine;
 
 pub fn nowMs() i64 {
     // Through libSystem's clock_gettime — on Apple platforms libSystem is

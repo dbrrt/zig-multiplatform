@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <pthread.h>
 
 static int failures = 0;
 
@@ -71,6 +72,26 @@ static void on_settle_done(zmp_ledger_error err, const zmp_receipt *receipt, voi
     settle_done = 1;
     settle_err = err;
     settle_receipt = *receipt;
+}
+
+/* File-scope, not nested inside main: nested functions are a GCC
+ * extension `zig cc` (Clang-based) doesn't support. Takes the handle as
+ * its thread argument rather than closing over a local. */
+static const int CONCURRENCY_CALLS_PER_THREAD = 2000;
+static void *concurrency_worker(void *arg) {
+    zmp_handle *handle = (zmp_handle *)arg;
+    zmp_person p_alice = person("alice", "Alice");
+    zmp_person p_bob = person("bob", "Bob");
+    zmp_person split[2];
+    split[0] = p_alice;
+    split[1] = p_bob;
+    zmp_money amount;
+    amount.cents = 100;
+    amount.currency = ZMP_CURRENCY_USD;
+    for (int i = 0; i < CONCURRENCY_CALLS_PER_THREAD; i++) {
+        zmp_ledger_add_expense(*handle, &p_alice, &amount, split, 2);
+    }
+    return NULL;
 }
 
 int main(void) {
@@ -125,6 +146,47 @@ int main(void) {
     zmp_ledger_release(handle);
     err = zmp_ledger_balance_of(handle, &alice, &balance);
     CHECK(err == ZMP_LEDGER_ERR_UNKNOWN_PERSON, "a released handle is unusable (generation check works natively too)");
+
+    /* §4.3: exported objects are externally synchronized by default —
+     * proven here through the REAL C ABI with REAL pthreads, not just
+     * the Zig-internal HandleTable test. N threads hammer the SAME
+     * handle with add_expense(alice pays 100, split [alice, bob]): each
+     * call's net effect is deterministic (alice +50, bob -50) regardless
+     * of interleaving IF calls are genuinely serialized — addExpense's
+     * internal balance adjustment is a classic non-atomic
+     * read-then-write, exactly what an unserialized race would corrupt
+     * into a wrong total (see runtime/core/handle.zig's own test, which
+     * demonstrates the corrupted-without-a-lock case directly). */
+    {
+        zmp_handle concurrent_handle;
+        err = zmp_ledger_init((const uint8_t *)"concurrency", 11, &concurrent_handle);
+        CHECK(err == ZMP_LEDGER_OK, "concurrency test: init succeeds");
+        zmp_person calice = person("alice", "Alice");
+        zmp_person cbob = person("bob", "Bob");
+        zmp_ledger_add_person(concurrent_handle, &calice);
+        zmp_ledger_add_person(concurrent_handle, &cbob);
+
+        const int thread_count = 8;
+
+        pthread_t threads[thread_count];
+        for (int i = 0; i < thread_count; i++) {
+            pthread_create(&threads[i], NULL, concurrency_worker, &concurrent_handle);
+        }
+        for (int i = 0; i < thread_count; i++) {
+            pthread_join(threads[i], NULL);
+        }
+
+        zmp_money alice_balance, bob_balance;
+        zmp_ledger_balance_of(concurrent_handle, &calice, &alice_balance);
+        zmp_ledger_balance_of(concurrent_handle, &cbob, &bob_balance);
+        long long expected = 50LL * thread_count * CONCURRENCY_CALLS_PER_THREAD;
+        char msg[160];
+        snprintf(msg, sizeof(msg), "concurrent add_expense through the real C ABI: alice=%lld (expect %lld), bob=%lld (expect %lld)",
+                 (long long)alice_balance.cents, expected, (long long)bob_balance.cents, -expected);
+        CHECK(alice_balance.cents == expected && bob_balance.cents == -expected, msg);
+
+        zmp_ledger_release(concurrent_handle);
+    }
 
     printf("\n%s\n", failures == 0 ? "All native C ABI conformance checks passed." : "SOME CHECKS FAILED.");
     return failures == 0 ? 0 : 1;

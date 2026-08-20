@@ -31,6 +31,11 @@ pub const caps = @import("platform.zig").Capabilities{
 pub const readFileAlloc = shared.linux_syscall_fs.readFileAlloc;
 pub const writeFileAll = shared.linux_syscall_fs.writeFileAll;
 pub const deleteFile = shared.linux_syscall_fs.deleteFile;
+/// Writes to stderr, which lands in logcat when this runs inside an
+/// Android process (logcat captures a process's stdio) — real output,
+/// even though a dedicated `__android_log_print` call would be the more
+/// idiomatic Android-specific path (JNI-adjacent, Phase 2/3 scope).
+pub const logLine = shared.linux_syscall_fs.logLine;
 
 pub fn nowMs() i64 {
     // Same raw syscall as linux.zig — bionic vs glibc doesn't matter when
