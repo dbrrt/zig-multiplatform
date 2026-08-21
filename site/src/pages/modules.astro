@@ -1,0 +1,182 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SectionHeading from '../components/SectionHeading.astro';
+import StatusPill from '../components/StatusPill.astro';
+
+const modules = [
+  { name: 'crypto', status: 'real', note: 'CSPRNG, SHA-256, HMAC — no external deps; own implementation, tested against known vectors.' },
+  { name: 'http', status: 'partial', note: 'get() real (blocking by design); getAsync() fully non-blocking across connect, send, and read — the EINPROGRESS/SO_ERROR dance included. Content-Length and chunked transfer-encoding both honored (early completion, truncation detection, framing decoded). Partial because it is plaintext-only (no TLS) and getAsync is Linux/Android-only (needs the epoll reactor).' },
+  { name: 'log', status: 'real', note: 'Structured leveled logging, platform-appropriate sink.' },
+  { name: 'serde', status: 'real', note: 'JSON encode/decode over the same reflection genabi uses for the wire manifest.' },
+  { name: 'std', status: 'real', note: 'Shared entry module — re-exports the rest, no independent logic of its own.' },
+  { name: 'store', status: 'real', note: 'saveTo/loadInto persistence, used by the Counter template domain for round-trip tests.' },
+  { name: 'task', status: 'real', note: 'EventLoop, Future, Callback, Guard — the concurrency primitives everything else is built on.' },
+  { name: 'time', status: 'real', note: 'Monotonic clock + sleep, real syscalls per platform, no libc dependency where a raw syscall exists.' },
+];
+
+const platforms = ['Linux', 'Android', 'Apple', 'Windows', 'wasm (web)', 'WASI'];
+const capabilities = [
+  { name: 'Monotonic clock', row: ['real', 'real', 'real', 'real', 'real', 'real'] },
+  { name: 'File I/O', row: ['real', 'real', 'real', 'gap', 'gap', 'real'] },
+  { name: 'Logging sink', row: ['real', 'real', 'real', 'real', 'real', 'real'] },
+  { name: 'Sleep', row: ['real', 'real', 'real', 'real', 'gap', 'real'] },
+  { name: 'CSPRNG', row: ['real', 'real', 'real', 'real', 'real', 'real'] },
+  { name: 'TCP / UDP sockets', row: ['real', 'real', 'real', 'gap', 'gap', 'gap'] },
+  { name: 'Reactor (readiness polling)', row: ['real', 'real', 'gap', 'gap', 'gap', 'gap'] },
+];
+
+const legend = [
+  { status: 'real', text: 'a real syscall or libc call, exercised by a test' },
+  { status: 'gap', text: 'NotImplementedOnThisPlatform — named honestly, not silently stubbed' },
+];
+---
+<BaseLayout title="Modules" description="Module-by-module status for zmp-std and the platform capability matrix — stated plainly.">
+  <section class="page-hero">
+    <div class="container">
+      <span class="eyebrow">what's actually finished</span>
+      <h1>Every module and every platform, checked — not assumed.</h1>
+      <p class="page-hero__lede">
+        A capability is only marked real once something calls the actual syscall and a test
+        watches it succeed. Everything else says so.
+      </p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <SectionHeading index="1" eyebrow="zmp-std" title="8 modules under zmp-std/" />
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>module</th><th>status</th><th>what it is</th></tr>
+          </thead>
+          <tbody>
+            {modules.map((m) => (
+              <tr>
+                <td><code>{m.name}</code></td>
+                <td><StatusPill status={m.status} /></td>
+                <td>{m.note}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section--alt">
+    <div class="container">
+      <SectionHeading index="2" eyebrow="the platform layer" title="Capability matrix, per platform family" />
+      <div class="table-wrap">
+        <table class="matrix">
+          <thead>
+            <tr>
+              <th>capability</th>
+              {platforms.map((p) => <th>{p}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {capabilities.map((c) => (
+              <tr>
+                <td>{c.name}</td>
+                {c.row.map((s) => (
+                  <td class="matrix__cell"><StatusPill status={s} /></td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ul class="legend">
+        {legend.map((l) => (
+          <li><StatusPill status={l.status} /><span>{l.text}</span></li>
+        ))}
+      </ul>
+      <p class="matrix__note">
+        Apple/Windows/wasm sockets and a kqueue/IOCP reactor are the honest gap — the
+        <code>Reactor</code>/<code>ReactorPump</code>/<code>getAsync</code> async stack today only
+        runs where epoll is real: Linux and Android.
+      </p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <SectionHeading index="3" eyebrow="bindings" title="Generated bindings, by target language" />
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>target</th><th>status</th><th>note</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>TypeScript (wasm32-web)</td>
+              <td><StatusPill status="real" /></td>
+              <td>Types and method bodies both generated; tested against the actual compiled wasm binary.</td>
+            </tr>
+            <tr>
+              <td>Swift</td>
+              <td><StatusPill status="partial" /></td>
+              <td>Type-accurate declarations generated from the manifest; method bodies are stubbed, not yet wired to the C ABI calls.</td>
+            </tr>
+            <tr>
+              <td>Kotlin</td>
+              <td><StatusPill status="partial" /></td>
+              <td>Same shape as Swift — real types, stubbed bodies.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .page-hero { padding: 4.5rem 0 3rem; }
+  .page-hero h1 { margin: 1rem 0 1rem; max-width: 42rem; }
+  .page-hero__lede { max-width: 34rem; }
+
+  .section { padding: 4rem 0; }
+  .section--alt { background: var(--surface); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+
+  .table-wrap { overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+  }
+  th {
+    text-align: left;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-faint);
+    padding: 0.6rem 1rem;
+    border-bottom: 1px solid var(--line-bright);
+    white-space: nowrap;
+  }
+  td {
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+    color: var(--text-dim);
+  }
+  td:first-child { color: var(--text); }
+  tr:last-child td { border-bottom: none; }
+
+  .matrix th:not(:first-child), .matrix .matrix__cell { text-align: center; }
+  .matrix td:first-child { white-space: nowrap; }
+
+  .legend {
+    list-style: none;
+    display: flex;
+    gap: 1.75rem;
+    margin: 1.5rem 0 0;
+    padding: 0;
+    flex-wrap: wrap;
+  }
+  .legend li { display: flex; align-items: center; gap: 0.55rem; font-size: 0.85rem; color: var(--text-dim); }
+
+  .matrix__note { max-width: 44rem; margin-top: 1.5rem; font-size: 0.88rem; }
+</style>

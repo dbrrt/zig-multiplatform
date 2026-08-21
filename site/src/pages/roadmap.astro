@@ -1,0 +1,134 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SectionHeading from '../components/SectionHeading.astro';
+import StatusPill from '../components/StatusPill.astro';
+
+const phases = [
+  {
+    n: '1',
+    title: 'CI + ABI hash',
+    status: 'real',
+    body: 'zmp ci runs the full fail-fast sweep — unit tests, build matrix, --check on the generated bindings, all wasm probes, gen + generated-test round trip, package + init round trip. zmp_abi_hash() gives every generated binding a real, checkable staleness guard instead of a hope.',
+  },
+  {
+    n: '2',
+    title: 'Distribution',
+    status: 'real',
+    body: "build.zig.zon makes ZMP a real, fetchable Zig package (real semver, real fingerprint). zmp init works two ways: vendor the runtime into a new project, or depend on it as a proper build.zig.zon dependency. VERSIONING.md states the compatibility contract for the three things versioned together — runtime/zmp-std API, manifest schema, and ABI-hash semantics.",
+  },
+  {
+    n: '3',
+    title: 'Async runtime',
+    status: 'partial',
+    body: 'Reactor (epoll, Linux/Android), ReactorPump (bridges it into EventLoop via a background thread that posts, never calls directly), a real close protocol for teardown (on_cancel + a named PumpClosed error — no leaked registrations, no use-after-free races), and a fully non-blocking http.getAsync (EINPROGRESS/SO_ERROR connect dance included) — all real, tested, and adversarially reviewed. Open: a kqueue (Apple) / IOCP (Windows) reactor to bring the other platform families up to the same bar.',
+  },
+  {
+    n: '4',
+    title: 'zmp.db / TLS',
+    status: 'gap',
+    body: "Neither exists yet. TLS blocks a real HTTPS getAsync — today's http module is plaintext-only. zmp.db is unscoped beyond the name.",
+  },
+  {
+    n: '5',
+    title: 'Device toolchains',
+    status: 'gap',
+    body: 'XCFramework packaging for iOS and an AAR for Android — turning the already-cross-compiled static libraries into the artifact shape each platform\'s dependency manager expects. The libraries build today; the packaging step does not exist.',
+  },
+  {
+    n: '6',
+    title: 'Stability & benchmarks',
+    status: 'partial',
+    body: "The benchmark half is real now: zmp bench measures the handle table (resolve ~0.8ns, 8-thread contended lock ~320ns/op), the EventLoop, and both HTTP clients over real loopback (~30k req/s each, the async pipeline included) — numbers measured on the machine that runs them, deliberately never CI-gated. The 1.0 semver commitment per VERSIONING.md remains deliberately unmade.",
+  },
+];
+---
+<BaseLayout title="Roadmap" description="The six-phase plan for ZMP, and exactly how far each phase actually got.">
+  <section class="page-hero">
+    <div class="container">
+      <span class="eyebrow">where this is headed</span>
+      <h1>Six phases. Two done, two in progress, two named and unstarted.</h1>
+      <p class="page-hero__lede">
+        No phase is marked done until something built in it has been run and watched succeed —
+        the same bar the rest of the site holds to.
+      </p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <SectionHeading eyebrow="the plan" title="Phase by phase" />
+      <ol class="phases">
+        {phases.map((p) => (
+          <li class="phase">
+            <div class="phase__marker">
+              <span class="phase__n tabular">{p.n}</span>
+            </div>
+            <div class="phase__body">
+              <div class="phase__head">
+                <h3>{p.title}</h3>
+                <StatusPill status={p.status} />
+              </div>
+              <p>{p.body}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .page-hero { padding: 4.5rem 0 3rem; }
+  .page-hero h1 { margin: 1rem 0 1rem; max-width: 44rem; }
+  .page-hero__lede { max-width: 34rem; }
+
+  .section { padding: 1rem 0 5rem; }
+
+  .phases {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-width: 44rem;
+    position: relative;
+  }
+  .phase {
+    display: flex;
+    gap: 1.5rem;
+    padding-bottom: 2.25rem;
+    position: relative;
+  }
+  .phase:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    left: 1.1rem;
+    top: 2.5rem;
+    bottom: 0;
+    width: 1px;
+    background: var(--line-bright);
+  }
+  .phase__marker {
+    flex-shrink: 0;
+    width: 2.2rem;
+    height: 2.2rem;
+    border-radius: 50%;
+    border: 1px solid var(--accent);
+    display: grid;
+    place-items: center;
+    background: var(--surface);
+    z-index: 1;
+  }
+  .phase__n {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.9rem;
+    color: var(--accent-bright);
+  }
+  .phase__head {
+    display: flex;
+    align-items: baseline;
+    gap: 0.85rem;
+    margin-bottom: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .phase__head h3 { margin: 0; font-size: 1.05rem; }
+  .phase__body p { margin: 0; font-size: 0.92rem; max-width: 38rem; }
+</style>

@@ -29,6 +29,10 @@ wasm:
 conformance:
     ./tools/zmp conformance
 
+# Run the benchmark suite (ReleaseFast): HandleTable, EventLoop, http clients
+bench:
+    ./tools/zmp bench
+
 # Build & run the zmp.store wasm host-import probe
 store-test:
     ./tools/zmp store-test
@@ -65,8 +69,13 @@ package-web:
 web-generated-test:
     node examples/ledger/platforms/web/test/generated.test.mjs
 
-# Everything CI should check: bindings drift + full test suite + web tests
-ci: bindings-check test web-test store-test
+# Build wasm, regenerate the TS binding, and run its walkthrough against the real compiled binary
+demo:
+    ./tools/zmp demo
+
+# The full verification sweep: test, matrix, bindings drift, every probe, generated binding, package, init round-trip
+ci:
+    ./tools/zmp ci
 
 # Remove build outputs
 clean:
@@ -79,3 +88,11 @@ fmt:
 # Check formatting without modifying files
 fmt-check:
     zig fmt --check runtime zmp-std examples build.zig tools/genabi tools/gen-ts tools/gen-swift tools/gen-kotlin
+
+# Run the presentation site (site/, Astro) in dev mode
+site-dev:
+    cd site && npm run dev
+
+# Build the presentation site to site/dist
+site-build:
+    cd site && npm run build

@@ -1,0 +1,181 @@
+/* ZMP site — design tokens. Dark-first, deliberately: a schematic/
+   terminal identity for a systems-programming framework, not a toggled
+   light/dark pair. See site/README.md for the reasoning. */
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: local('JetBrains Mono');
+}
+
+:root {
+  /* Ground */
+  --ink: #14171c;
+  --surface: #1b1f26;
+  --surface-2: #232833;
+  --surface-3: #2b313d;
+  --line: #2e343f;
+  --line-bright: #3c4452;
+
+  /* Text */
+  --text: #e8e6df;
+  --text-dim: #9aa0ab;
+  --text-faint: #656c78;
+
+  /* Accent: a brass/amber "solder" warmth against the cool ground —
+     used sparingly, the one bold color in the system */
+  --accent: #e0a83a;
+  --accent-bright: #f0bd55;
+  --accent-ink: #2a1e08;
+
+  /* Secondary: a muted teal, playing cool against the warm accent */
+  --accent-2: #5fb3ac;
+
+  /* Semantic status — separate from the brand accent */
+  --status-real: #6fbf8f;
+  --status-real-soft: rgba(111, 191, 143, 0.12);
+  --status-partial: #e0a83a;
+  --status-partial-soft: rgba(224, 168, 58, 0.12);
+  --status-gap: #d97757;
+  --status-gap-soft: rgba(217, 119, 87, 0.12);
+
+  --radius: 3px;
+  --max-width: 72rem;
+  --content-width: 42rem;
+
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--ink);
+}
+
+body {
+  margin: 0;
+  background: var(--ink);
+  color: var(--text);
+  font-family: 'Hanken Grotesk', -apple-system, 'Segoe UI', sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+h1, h2, h3, h4 {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-weight: 700;
+  line-height: 1.15;
+  text-wrap: balance;
+  letter-spacing: -0.01em;
+  margin: 0;
+  color: var(--text);
+}
+
+h1 { font-size: clamp(2.2rem, 5vw, 3.6rem); }
+h2 { font-size: clamp(1.5rem, 3vw, 2.1rem); }
+h3 { font-size: 1.25rem; }
+h4 { font-size: 1rem; letter-spacing: 0.02em; }
+
+p {
+  max-width: 38rem;
+  color: var(--text-dim);
+}
+
+a {
+  color: var(--accent-2);
+  text-decoration: none;
+}
+a:hover, a:focus-visible {
+  color: var(--accent-bright);
+}
+a:focus-visible, button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+code, pre, .mono {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+code {
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.1em 0.4em;
+  font-size: 0.88em;
+  color: var(--accent-bright);
+}
+
+pre {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 1.1rem 1.3rem;
+  overflow-x: auto;
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+pre code {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--text);
+}
+
+.container {
+  max-width: var(--max-width);
+  margin: 0 auto;
+  padding: 0 1.5rem;
+}
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.eyebrow::before {
+  content: '//';
+  color: var(--text-faint);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.overflow-x {
+  overflow-x: auto;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+hr {
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: 0;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}

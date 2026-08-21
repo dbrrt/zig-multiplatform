@@ -20,6 +20,8 @@ pub const caps = @import("platform.zig").Capabilities{
     .blocking_forbidden = false,
     .has_native_wall_clock = true,
     .has_file_io = true,
+    .has_raw_sockets = true,
+    .has_reactor = true,
 };
 
 /// Real, but the *path* a caller passes in matters more here than on
@@ -36,6 +38,31 @@ pub const deleteFile = shared.linux_syscall_fs.deleteFile;
 /// even though a dedicated `__android_log_print` call would be the more
 /// idiomatic Android-specific path (JNI-adjacent, Phase 2/3 scope).
 pub const logLine = shared.linux_syscall_fs.logLine;
+pub const sleepMs = shared.linux_syscall_fs.sleepMs;
+pub const randomBytes = shared.linux_syscall_fs.randomBytes;
+/// Real, same raw syscalls as linux.zig — but a caller's `AndroidManifest.xml`
+/// still needs the `android.permission.INTERNET` declaration for these to
+/// succeed inside an actual app sandbox; that's the caller's manifest to
+/// write, not something this function can grant itself.
+pub const TcpConnection = shared.linux_syscall_fs.TcpConnection;
+pub const tcpConnect = shared.linux_syscall_fs.tcpConnect;
+pub const tcpSend = shared.linux_syscall_fs.tcpSend;
+pub const tcpRecv = shared.linux_syscall_fs.tcpRecv;
+pub const tcpClose = shared.linux_syscall_fs.tcpClose;
+pub const tcpSetNonBlocking = shared.linux_syscall_fs.tcpSetNonBlocking;
+pub const tcpConnectNonBlocking = shared.linux_syscall_fs.tcpConnectNonBlocking;
+pub const tcpConnectCheck = shared.linux_syscall_fs.tcpConnectCheck;
+pub const UdpConnection = shared.linux_syscall_fs.UdpConnection;
+pub const udpConnect = shared.linux_syscall_fs.udpConnect;
+pub const udpSend = shared.linux_syscall_fs.udpSend;
+pub const udpRecv = shared.linux_syscall_fs.udpRecv;
+pub const udpClose = shared.linux_syscall_fs.udpClose;
+pub const Reactor = shared.linux_syscall_fs.Reactor;
+pub const reactorCreate = shared.linux_syscall_fs.reactorCreate;
+pub const reactorAdd = shared.linux_syscall_fs.reactorAdd;
+pub const reactorRemove = shared.linux_syscall_fs.reactorRemove;
+pub const reactorWait = shared.linux_syscall_fs.reactorWait;
+pub const reactorClose = shared.linux_syscall_fs.reactorClose;
 
 pub fn nowMs() i64 {
     // Same raw syscall as linux.zig — bionic vs glibc doesn't matter when

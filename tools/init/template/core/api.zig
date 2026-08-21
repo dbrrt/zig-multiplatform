@@ -15,6 +15,7 @@ const counter = @import("counter.zig");
 /// for the two subtleties that follow from that.
 pub const CounterError = error{
     WouldGoNegative,
+    PersistFailed,
 };
 
 /// `zmp.exported` marks a type with identity: instances live behind an
@@ -39,5 +40,18 @@ pub const Counter = zmp.exported(struct {
 
     pub fn value(self: *Self) i64 {
         return self.inner.value;
+    }
+
+    /// `alloc`, not a hardcoded allocator: genabi excludes
+    /// `std.mem.Allocator` parameters from the generated manifest (see
+    /// tools/genabi/main.zig in the ZMP repo), the same way `?zmp.Guard`/
+    /// `*zmp.EventLoop` are excluded — lib.zig supplies its own on every
+    /// call, a generated binding never sees this parameter at all.
+    pub fn saveTo(self: *Self, alloc: std.mem.Allocator, path: []const u8) CounterError!void {
+        return self.inner.saveTo(alloc, path);
+    }
+
+    pub fn loadInto(self: *Self, alloc: std.mem.Allocator, path: []const u8) CounterError!void {
+        return self.inner.loadInto(alloc, path);
     }
 });

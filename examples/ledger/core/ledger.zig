@@ -78,16 +78,32 @@ pub const Ledger = struct {
     /// returns" from "result is ready", the property every host binding's
     /// async wrapper depends on (§7). The allocated Future outlives this
     /// call; ownership crosses to whichever generated wrapper awaits it.
-    pub fn settleAsync(self: *Ledger, loop: *zmp.EventLoop) *zmp.Future(api.LedgerError!api.Receipt) {
+    ///
+    /// `guard`, if given, is locked around the posted task's entire body
+    /// — this is what closes §4.3's last documented gap: the task runs
+    /// later, from inside `zmp_run_event_loop`, decoupled from whatever
+    /// call originally posted it, so without a guard it would mutate
+    /// `self` (`settled`, `listener.invoke`) with no lock held at all,
+    /// racing a concurrent `addExpense`/`balanceOf` on the same object.
+    /// This file stays domain logic either way — it has no `Handle` or
+    /// `HandleTable` to lock itself, and doesn't need one; `zmp.Guard`
+    /// (runtime/core/guard.zig) is exactly the type-erased seam that
+    /// lets `lib.zig` supply that locking without `ledger.zig` knowing
+    /// what's on the other side of it.
+    pub fn settleAsync(self: *Ledger, loop: *zmp.EventLoop, guard: ?zmp.Guard) *zmp.Future(api.LedgerError!api.Receipt) {
         const fut = self.alloc.create(zmp.Future(api.LedgerError!api.Receipt)) catch @panic("OOM");
         fut.* = zmp.Future(api.LedgerError!api.Receipt).init(self.alloc);
 
         const Task = struct {
             ledger: *Ledger,
             future: *zmp.Future(api.LedgerError!api.Receipt),
+            guard: ?zmp.Guard,
             fn run(ctx: ?*anyopaque) void {
                 const self_task: *@This() = @ptrCast(@alignCast(ctx.?));
                 defer self_task.ledger.alloc.destroy(self_task);
+                if (self_task.guard) |g| g.lock();
+                defer if (self_task.guard) |g| g.unlock();
+
                 const l = self_task.ledger;
                 if (l.settled) {
                     self_task.future.resolve(error.AlreadySettled);
@@ -108,7 +124,7 @@ pub const Ledger = struct {
             }
         };
         const task = self.alloc.create(Task) catch @panic("OOM");
-        task.* = .{ .ledger = self, .future = fut };
+        task.* = .{ .ledger = self, .future = fut, .guard = guard };
         loop.post(task, Task.run) catch @panic("OOM");
         return fut;
     }
@@ -196,7 +212,7 @@ test "settle runs asynchronously through the event loop, not inline" {
     defer l.deinit();
     try l.addPerson(.{ .id = "alice", .display_name = "Alice" });
 
-    const fut = l.settleAsync(&loop);
+    const fut = l.settleAsync(&loop, null);
     defer {
         fut.deinit();
         testing.allocator.destroy(fut);
@@ -214,19 +230,67 @@ test "settle twice reports AlreadySettled on the second attempt" {
     var l = try Ledger.init(testing.allocator, "trip");
     defer l.deinit();
 
-    const fut1 = l.settleAsync(&loop);
+    const fut1 = l.settleAsync(&loop, null);
     loop.run();
     _ = try fut1.result.?;
     fut1.deinit();
     testing.allocator.destroy(fut1);
 
-    const fut2 = l.settleAsync(&loop);
+    const fut2 = l.settleAsync(&loop, null);
     defer {
         fut2.deinit();
         testing.allocator.destroy(fut2);
     }
     loop.run();
     try testing.expectError(error.AlreadySettled, fut2.result.?);
+}
+
+test "settleAsync's posted task locks and unlocks a supplied guard around its whole body" {
+    // Proves the fix for §4.3's last documented gap: the settle
+    // completion task, which runs later from inside `loop.run()`
+    // rather than synchronously, actually takes the guard — not just
+    // that the API compiles with an extra parameter. `already_locked`
+    // additionally proves lock/unlock bracket the ENTIRE body (both the
+    // "already settled" early-return path and the normal path have to
+    // reach unlock, or this would still show 1 lock / 0 unlocks).
+    var loop = zmp.EventLoop.init(testing.allocator);
+    defer loop.deinit();
+    var l = try Ledger.init(testing.allocator, "trip");
+    defer l.deinit();
+
+    const Counts = struct { locks: i32 = 0, unlocks: i32 = 0 };
+    var counts = Counts{};
+    const GuardImpl = struct {
+        fn lock(ctx: ?*anyopaque) void {
+            const c: *Counts = @ptrCast(@alignCast(ctx.?));
+            c.locks += 1;
+        }
+        fn unlock(ctx: ?*anyopaque) void {
+            const c: *Counts = @ptrCast(@alignCast(ctx.?));
+            c.unlocks += 1;
+        }
+    };
+    const guard = zmp.Guard{ .ctx = &counts, .lockFn = GuardImpl.lock, .unlockFn = GuardImpl.unlock };
+
+    const fut1 = l.settleAsync(&loop, guard);
+    loop.run();
+    _ = try fut1.result.?;
+    fut1.deinit();
+    testing.allocator.destroy(fut1);
+    try testing.expectEqual(@as(i32, 1), counts.locks);
+    try testing.expectEqual(@as(i32, 1), counts.unlocks);
+
+    // The AlreadySettled early-return path must ALSO lock/unlock once —
+    // it's a different branch inside the same task body.
+    const fut2 = l.settleAsync(&loop, guard);
+    defer {
+        fut2.deinit();
+        testing.allocator.destroy(fut2);
+    }
+    loop.run();
+    try testing.expectError(error.AlreadySettled, fut2.result.?);
+    try testing.expectEqual(@as(i32, 2), counts.locks);
+    try testing.expectEqual(@as(i32, 2), counts.unlocks);
 }
 
 test "onSync listener fires on expense and on settle" {
@@ -253,7 +317,7 @@ test "onSync listener fires on expense and on settle" {
     );
     try testing.expectEqual(@as(u32, 1), events_seen);
 
-    const fut = l.settleAsync(&loop);
+    const fut = l.settleAsync(&loop, null);
     defer {
         fut.deinit();
         testing.allocator.destroy(fut);

@@ -17,6 +17,7 @@ const std = @import("std");
 const zmp = @import("zmp");
 const api = @import("api");
 const wire = @import("wire.zig");
+const abihash = @import("abihash");
 
 // wasm32-freestanding has no OS to back page_allocator, so it gets std's
 // bump/free-list allocator for that target instead; leak checking during
@@ -84,6 +85,18 @@ fn fromWireHandle(h: ZmpHandle) zmp.Handle {
 }
 
 // ---- exported functions: one per pub fn on api.Ledger -------------------
+
+/// A structural fingerprint of `api.zig`'s surface (§ABI versioning) —
+/// NOT one of the `zmp_ledger_*` calls above, so it isn't itself part of
+/// what changes the hash. A caller (typically a generated binding, right
+/// after loading the library) compares this against the `abi_hash` baked
+/// into the manifest it was generated from; a mismatch means the binding
+/// was generated from a different `api.zig` than this binary was built
+/// from — a stale-binding bug caught immediately and by name, instead of
+/// as a wrong field offset discovered three calls later.
+export fn zmp_abi_hash() u64 {
+    return abihash.computeAbiHash(api);
+}
 
 export fn zmp_ledger_init(group_name_ptr: [*]const u8, group_name_len: usize, out_handle: *ZmpHandle) ZmpLedgerError {
     const instance = api.Ledger.init(alloc, group_name_ptr[0..group_name_len]) catch return .insufficient_funds;
@@ -181,19 +194,56 @@ export fn zmp_ledger_settle(h: ZmpHandle, on_done: ZmpSettleCompletionFn, ctx: ?
     const handle = fromWireHandle(h);
     const obj = ledgers.get(handle) orelse return;
     // Locks only the synchronous part of this call (posting the task).
-    // The completion callback itself runs later, from inside
-    // `zmp_run_event_loop`, decoupled from any handle-locked call — a
-    // real, undone gap in the §4.3 contract for the callback-based async
-    // path specifically. `zmp_ledger_settle_sync` below doesn't have
-    // this gap: it holds the lock across its own drain, since starting
-    // and completing happen in one call there.
+    // The completion task runs later, from inside `zmp_run_event_loop`,
+    // decoupled from THIS call entirely — so its guard's context can't
+    // be a stack variable the way zmp_ledger_settle_sync's can be; it
+    // needs to outlive this function, hence the heap box below, freed by
+    // the guard's own unlock (see HandleGuardBox's doc comment).
     ledgers.lock(handle);
-    const fut = obj.settle(&event_loop);
+    const guard_box = HandleGuardBox.create(handle) catch {
+        ledgers.unlock(handle);
+        return;
+    };
+    const fut = obj.settle(&event_loop, guard_box.guard());
     ledgers.unlock(handle);
     const wait = alloc.create(SettleWait) catch return;
     wait.* = .{ .handle = handle, .on_done = on_done, .ctx = ctx };
     fut.onComplete(wait, SettleWait.fire) catch {};
 }
+
+/// Heap box for a `Guard`'s context, needed only where the guard must
+/// outlive the call that creates it (the async `zmp_ledger_settle`
+/// above) — `zmp_ledger_settle_sync` below runs its whole drain inside
+/// one call, so a stack-local `zmp.Handle` is enough there and doesn't
+/// need this. `unlock` frees the box itself after unlocking: nothing
+/// else in this codebase owns it, and `settleAsync`'s posted task calls
+/// lock exactly once and unlock exactly once (proven by
+/// ledger.zig's own guard test), so freeing on unlock is safe — this
+/// box is never touched again after that call.
+const HandleGuardBox = struct {
+    handle: zmp.Handle,
+
+    fn create(handle: zmp.Handle) !*HandleGuardBox {
+        const box = try alloc.create(HandleGuardBox);
+        box.* = .{ .handle = handle };
+        return box;
+    }
+
+    fn guard(self: *HandleGuardBox) zmp.Guard {
+        return .{ .ctx = self, .lockFn = lockFn, .unlockFn = unlockAndFreeFn };
+    }
+
+    fn lockFn(ctx: ?*anyopaque) void {
+        const self: *HandleGuardBox = @ptrCast(@alignCast(ctx.?));
+        ledgers.lock(self.handle);
+    }
+
+    fn unlockAndFreeFn(ctx: ?*anyopaque) void {
+        const self: *HandleGuardBox = @ptrCast(@alignCast(ctx.?));
+        ledgers.unlock(self.handle);
+        alloc.destroy(self);
+    }
+};
 
 /// A second, wasm-specific entry point for the same operation — not a
 /// second design, a second *presentation* of one honest fact: this v0
@@ -216,15 +266,18 @@ export fn zmp_ledger_settle(h: ZmpHandle, on_done: ZmpSettleCompletionFn, ctx: ?
 export fn zmp_ledger_settle_sync(h: ZmpHandle, out_receipt: *ZmpReceipt) ZmpLedgerError {
     const handle = fromWireHandle(h);
     const obj = ledgers.get(handle) orelse return .unknown_person;
-    // Held across the drain too, not just the initiating call — safe
-    // because `event_loop` is shared across every object, but draining
-    // another object's pending task never tries to lock THIS object's
-    // mutex (its own SettleWait.fire doesn't call back into ledgers.lock
-    // at all), so there's no self-deadlock risk from holding this one
-    // while event_loop.run() executes.
+    // Held across the drain too, not just the initiating call — and
+    // passes `null` for the guard rather than one that would lock this
+    // same handle again: this outer lock already covers the task's
+    // execution (which happens synchronously inside event_loop.run()
+    // below, on this same thread), so a second guard-driven lock
+    // attempt on the same non-reentrant mutex would deadlock, not
+    // protect anything further. Draining another object's pending task
+    // during this same call is still fine — that task's OWN guard (if
+    // any) locks a DIFFERENT handle's mutex, not this one.
     ledgers.lock(handle);
     defer ledgers.unlock(handle);
-    const fut = obj.settle(&event_loop);
+    const fut = obj.settle(&event_loop, null);
     event_loop.run();
     defer {
         fut.deinit();

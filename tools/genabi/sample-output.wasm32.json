@@ -1,7 +1,8 @@
 {
-  "version": "0",
+  "version": "1",
   "source": "examples/ledger/core/api.zig",
   "handle_repr": "u64",
+  "abi_hash": "f21a9446748e135d",
   "types": [
     {
       "name": "api.Currency",

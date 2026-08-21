@@ -1,0 +1,29 @@
+.{
+    .name = .{{PROJECT_NAME}},
+    .version = "0.0.1",
+    // Regenerated per scaffold by `zmp init --dep` (see scaffold.sh) —
+    // this project's own identity, unrelated to ZMP's own fingerprint
+    // below. If `zig build` ever reports this value as invalid (e.g.
+    // after renaming the project by hand), it prints the correct one to
+    // use; paste that in.
+    .fingerprint = {{FINGERPRINT}},
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{
+        // A `path` dependency, not a `url`+`hash` one: this points at
+        // the ZMP checkout `zmp init --dep` was run from, computed as a
+        // relative path at scaffold time (see scaffold.sh). That's a
+        // real, documented limitation of this mode, not an oversight —
+        // moving either this project or that ZMP checkout breaks the
+        // path, exactly the same way any local `path` dependency in the
+        // Zig package manager does. A future real ZMP release (§ the
+        // main repo's README, Phase 2) would let this be a `url`+`hash`
+        // pointing at a versioned release instead — `zig fetch --save
+        // <url>` at that point, no manual editing needed.
+        .zmp = .{ .path = "{{ZMP_RELATIVE_PATH}}" },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "core",
+    },
+}

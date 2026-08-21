@@ -1,0 +1,35 @@
+---
+interface Props {
+  status: 'real' | 'partial' | 'gap';
+}
+const { status } = Astro.props;
+const label = { real: 'Real', partial: 'Partial', gap: 'Roadmap' }[status];
+---
+<span class={`status-pill status-pill--${status}`}>{label}</span>
+
+<style>
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 0.2em 0.6em;
+    border-radius: 99px;
+    white-space: nowrap;
+  }
+  .status-pill--real {
+    background: var(--status-real-soft);
+    color: var(--status-real);
+  }
+  .status-pill--partial {
+    background: var(--status-partial-soft);
+    color: var(--status-partial);
+  }
+  .status-pill--gap {
+    background: var(--status-gap-soft);
+    color: var(--status-gap);
+  }
+</style>

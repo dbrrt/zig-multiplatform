@@ -16,6 +16,7 @@
 const std = @import("std");
 const api = @import("target_api");
 const wire_mod = @import("target_wire");
+const abihash = @import("abihash.zig");
 
 const TypeKind = enum { record, object, @"enum", error_set, tagged_union, primitive, string, list };
 
@@ -96,12 +97,26 @@ const TypeDesc = struct {
 };
 
 const Manifest = struct {
-    version: []const u8 = "0",
+    /// Manifest *schema* version — bumped when the JSON shape genabi
+    /// emits changes (a new field, a renamed one), so a generator built
+    /// against an older schema fails clearly instead of silently
+    /// ignoring a field it doesn't know about. Bumped to "1" when
+    /// `abi_hash` was added.
+    version: []const u8 = "1",
     source: []const u8 = "examples/ledger/core/api.zig",
     /// The handle's own wire representation — always a bare scalar (see
     /// the comment on `zmp_handle` in zmp_abi.h), so it needs no
     /// reflection of its own; stated here once for the generators.
     handle_repr: []const u8 = "u64",
+    /// A structural fingerprint of `api.zig`'s *content* (as opposed to
+    /// `version` above, which is the manifest *schema*'s own version) —
+    /// see `abihash.zig`'s doc comment. The exact same value is computed
+    /// independently inside the compiled library itself
+    /// (`examples/ledger/core/lib.zig`'s `zmp_abi_hash` export); a
+    /// generated binding bakes this manifest value in and compares it
+    /// against the library's at load time, catching a stale binding or
+    /// a rebuilt-but-not-regenerated library immediately.
+    abi_hash: []const u8,
     types: []const TypeDesc,
 };
 
@@ -358,12 +373,16 @@ fn describeMethod(name: []const u8, comptime func: anytype) MethodDesc {
     inline for (info.params, 0..) |p, i| {
         const PT = p.type.?;
         // Skip the receiver (*Self) and any runtime plumbing params
-        // (Allocator, *EventLoop) — these are supplied by the runtime on
-        // every platform, never by the app developer calling the binding.
+        // (Allocator, *EventLoop, ?Guard) — these are supplied by the
+        // runtime/C-ABI layer on every platform, never by the app
+        // developer calling the binding. `?Guard` specifically is the
+        // §4.3 locking hook lib.zig threads through settle() — see
+        // runtime/core/guard.zig; it has no wire representation at all.
         if (comptime i == 0) continue;
         if (comptime PT == std.mem.Allocator) continue;
         const pinfo = @typeInfo(PT);
         if (comptime (pinfo == .pointer and pinfo.pointer.size == .one and std.mem.indexOf(u8, @typeName(pinfo.pointer.child), "EventLoop") != null)) continue;
+        if (comptime (pinfo == .optional and std.mem.indexOf(u8, @typeName(pinfo.optional.child), ".Guard") != null)) continue;
         if (comptime (pinfo == .@"struct" and std.mem.indexOf(u8, @typeName(PT), "Callback(") != null)) {
             // Callback registration: no manifest param, method is flagged instead.
             continue;
@@ -488,7 +507,8 @@ pub fn main() !void {
     }
 
     applyAliases();
-    const manifest = Manifest{ .types = type_descs.items };
+    const hash_hex = try std.fmt.allocPrint(arena, "{x:0>16}", .{abihash.computeAbiHash(api)});
+    const manifest = Manifest{ .abi_hash = hash_hex, .types = type_descs.items };
     const json = try std.json.Stringify.valueAlloc(arena, manifest, .{ .whitespace = .indent_2 });
     writeStdout(json);
     writeStdout("\n");

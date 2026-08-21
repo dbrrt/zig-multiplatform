@@ -1,0 +1,201 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SectionHeading from '../components/SectionHeading.astro';
+
+const vendorCmd = `zmp init my-app ./my-app
+cd my-app
+zig build test`;
+
+const depCmd = `zmp init my-app ./my-app --dep
+cd my-app
+zig build test   # fetches zmp via build.zig.zon`;
+
+const ciCmd = `./tools/zmp ci
+# test → matrix → bindings --check → web-test →
+# wasm probes → gen all + generated test →
+# package web → init round-trip — fail-fast`;
+
+const demoCmd = `just demo
+# ≡ ./tools/zmp wasm && ./tools/zmp gen ts \\
+#   && node examples/ledger/platforms/web/test/generated.test.mjs`;
+
+const commands = [
+  { cmd: 'zmp init <name> <path> [--dep]', body: 'Scaffold a new project — vendored runtime by default, or a real build.zig.zon dependency with --dep.' },
+  { cmd: 'zmp gen <target>', body: 'Run genabi and emit bindings for a target (ts today; swift/kotlin emit types now, bodies later).' },
+  { cmd: 'zmp wasm', body: 'Cross-compile the core to wasm32-freestanding for the web target.' },
+  { cmd: 'zmp matrix', body: 'Cross-compile every platform target in the build matrix (native, iOS, Android, wasm, Windows).' },
+  { cmd: 'zmp bindings --check', body: 'Regenerate bindings into a temp dir and diff against committed output — catches drift.' },
+  { cmd: 'zmp ci', body: 'The full fail-fast verification sweep — everything above, plus the init round-trip.' },
+  { cmd: 'zmp bench', body: 'The ReleaseFast benchmark harness: handle table, EventLoop, and both HTTP clients over real loopback. Measured numbers, never CI-gated.' },
+  { cmd: 'zmp demo', body: 'Build wasm, generate TS bindings, and run the generated binding\'s own test against the real compiled binary.' },
+];
+
+const walkthroughSteps = [
+  {
+    title: '1. Add a method to your domain',
+    body: "Add a pub fn to the exported struct in core/api.zig — same file, same struct, nothing else to touch. If it takes only value types and returns a closed error set, it's already reflectable.",
+  },
+  {
+    title: '2. Regenerate',
+    body: 'Run zmp gen ts (or your target). genabi re-walks the type via @typeInfo, recomputes the wire manifest, and re-emits the binding — no manifest to hand-edit.',
+  },
+  {
+    title: '3. Rebuild and re-run',
+    body: 'zig build test recompiles the core and picks up the new export. The regenerated binding\'s own test exercises it against the real compiled library, not a mock.',
+  },
+  {
+    title: '4. Let the ABI hash catch drift',
+    body: 'If you forget step 2 after changing the API, zmp_abi_hash() no longer matches the binding\'s baked-in value — the mismatch is a named, loud error at load time, not a wrong offset three calls later.',
+  },
+];
+---
+<BaseLayout title="Get started" description="zmp init, the command reference, and how to extend a ZMP domain end to end.">
+  <section class="page-hero">
+    <div class="container">
+      <span class="eyebrow">from zero to a running core</span>
+      <h1>Scaffold a project, then extend the domain.</h1>
+      <p class="page-hero__lede">
+        Two ways to start, one command to verify everything, and a four-step loop for adding to
+        the domain once you're in.
+      </p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <SectionHeading index="1" eyebrow="two ways to start" title="Vendor the runtime, or depend on it" />
+      <div class="split">
+        <div class="init-card">
+          <h3>Vendored</h3>
+          <p>Copies the current runtime and zmp-std into your new project. You own the copy — upgrades are a manual re-vendor, but there's zero external fetch at build time.</p>
+          <pre><code>{vendorCmd}</code></pre>
+        </div>
+        <div class="init-card">
+          <h3>Dependency <span class="tag">--dep</span></h3>
+          <p>Adds ZMP as a real build.zig.zon dependency, resolved by its published fingerprint. Upgrades are a version bump; the runtime and zmp-std modules are published via b.addModule so consumers get real module imports, not a copy-paste.</p>
+          <pre><code>{depCmd}</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section--alt">
+    <div class="container">
+      <SectionHeading index="2" eyebrow="command reference" title="zmp and just, side by side" />
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>command</th><th>what it does</th></tr></thead>
+          <tbody>
+            {commands.map((c) => (
+              <tr><td><code>{c.cmd}</code></td><td>{c.body}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div class="two-cmds">
+        <div>
+          <span class="eyebrow">the full sweep</span>
+          <pre><code>{ciCmd}</code></pre>
+        </div>
+        <div>
+          <span class="eyebrow">the fast demo path</span>
+          <pre><code>{demoCmd}</code></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <SectionHeading index="3" eyebrow="extending the domain" title="The loop, end to end" />
+      <div class="steps">
+        {walkthroughSteps.map((s) => (
+          <div class="step">
+            <h3>{s.title}</h3>
+            <p>{s.body}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .page-hero { padding: 4.5rem 0 3rem; }
+  .page-hero h1 { margin: 1rem 0 1rem; max-width: 42rem; }
+  .page-hero__lede { max-width: 34rem; }
+
+  .section { padding: 4rem 0; }
+  .section--alt { background: var(--surface); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+
+  .split {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+  }
+  .init-card {
+    padding: 1.5rem;
+    border: 1px solid var(--line-bright);
+    border-radius: 6px;
+  }
+  .init-card h3 { margin-bottom: 0.6rem; font-size: 1.05rem; display: flex; align-items: center; gap: 0.6rem; }
+  .init-card p { font-size: 0.9rem; margin-bottom: 1rem; }
+  .init-card pre { margin: 0; font-size: 0.8rem; }
+  .tag {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.68rem;
+    color: var(--accent-bright);
+    background: var(--accent-ink);
+    padding: 0.15em 0.5em;
+    border-radius: 4px;
+  }
+
+  .table-wrap { overflow-x: auto; margin-bottom: 2.5rem; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+  th {
+    text-align: left;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-faint);
+    padding: 0.6rem 1rem;
+    border-bottom: 1px solid var(--line-bright);
+    white-space: nowrap;
+  }
+  td {
+    padding: 0.7rem 1rem;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+    color: var(--text-dim);
+  }
+  td:first-child { color: var(--text); white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+
+  .two-cmds {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+  }
+  .two-cmds pre { margin-top: 0.6rem; font-size: 0.78rem; }
+
+  .steps {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    max-width: 42rem;
+  }
+  .step {
+    padding: 1.25rem 1.5rem;
+    border-left: 2px solid var(--accent);
+    background: var(--surface);
+    border-radius: 0 6px 6px 0;
+  }
+  .step h3 { font-size: 0.98rem; margin-bottom: 0.4rem; }
+  .step p { margin: 0; font-size: 0.9rem; }
+
+  @media (max-width: 900px) {
+    .split { grid-template-columns: 1fr; }
+    .two-cmds { grid-template-columns: 1fr; }
+  }
+</style>

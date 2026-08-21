@@ -30,6 +30,10 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     api.addImport("zmp", zmp);
+    // counter.zig (relative-imported from within api.zig, so it shares
+    // api's own module/import graph) uses zmp_std.store for real
+    // persistence — see counter.zig's saveTo/loadInto.
+    api.addImport("zmp_std", zmp_std);
 
     const lib_root = b.createModule(.{
         .root_source_file = b.path("core/lib.zig"),
@@ -38,6 +42,19 @@ pub fn build(b: *std.Build) void {
     });
     lib_root.addImport("zmp", zmp);
     lib_root.addImport("api", api);
+    // The same comptime structural fingerprint genabi embeds in
+    // zmp.abi.json's `abi_hash` field, exported for real here as
+    // `zmp_abi_hash()` — see vendor/zmp/tools/genabi/abihash.zig's doc
+    // comment for why sharing this one function (not genabi's full
+    // reflection machinery) is what keeps the two values guaranteed to
+    // agree, and the ZMP repo's own README for the real dogfood proof
+    // this feature was verified with.
+    const abihash = b.createModule(.{
+        .root_source_file = b.path("vendor/zmp/tools/genabi/abihash.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    lib_root.addImport("abihash", abihash);
 
     const core_lib = b.addLibrary(.{
         .name = "counter_core",
@@ -58,6 +75,13 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     genabi_api.addImport("zmp", genabi_zmp);
+    const genabi_zmp_std = b.createModule(.{
+        .root_source_file = b.path("vendor/zmp/zmp-std/std.zig"),
+        .target = b.graph.host,
+        .optimize = optimize,
+    });
+    genabi_zmp_std.addImport("zmp", genabi_zmp);
+    genabi_api.addImport("zmp_std", genabi_zmp_std);
     const genabi_wire = b.createModule(.{
         .root_source_file = b.path("core/wire.zig"),
         .target = b.graph.host,
@@ -76,15 +100,28 @@ pub fn build(b: *std.Build) void {
     genabi_step.dependOn(&genabi_run.step);
 
     // --- tests ---
-    const counter_tests = b.addTest(.{
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("core/counter.zig"),
-            .target = target,
-            .optimize = optimize,
-        }),
+    const counter_test_mod = b.createModule(.{
+        .root_source_file = b.path("core/counter.zig"),
+        .target = target,
+        .optimize = optimize,
     });
+    counter_test_mod.addImport("zmp", zmp);
+    counter_test_mod.addImport("zmp_std", zmp_std);
+    const counter_tests = b.addTest(.{ .root_module = counter_test_mod });
     const runtime_tests = b.addTest(.{ .root_module = zmp });
-    const test_step = b.step("test", "Run counter and runtime unit tests");
+    // zmp_std has its own test block (zmp-std/std.zig's `test { ... }`
+    // referencing every module) — without wiring it in here too, `zmp
+    // build test` would silently never run a single test in time/,
+    // serde/, store/, log/, task/, or crypto/, despite this project
+    // vendoring and depending on all of them.
+    const std_tests = b.addTest(.{ .root_module = zmp_std });
+    // abihash.zig has its own tests too, and (same reasoning as
+    // std_tests above) nothing else in this project's own executed code
+    // paths reaches them, so it needs its own direct addTest.
+    const abihash_tests = b.addTest(.{ .root_module = abihash });
+    const test_step = b.step("test", "Run counter, runtime, and zmp-std unit tests");
     test_step.dependOn(&b.addRunArtifact(counter_tests).step);
     test_step.dependOn(&b.addRunArtifact(runtime_tests).step);
+    test_step.dependOn(&b.addRunArtifact(std_tests).step);
+    test_step.dependOn(&b.addRunArtifact(abihash_tests).step);
 }

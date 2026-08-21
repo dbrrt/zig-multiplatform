@@ -6,6 +6,7 @@
 //! the same shape as `std.log`, so it reads familiar to anyone who's
 //! used Zig's own logger.
 
+const builtin = @import("builtin");
 const std = @import("std");
 const zmp = @import("zmp");
 const testing = std.testing;
@@ -40,8 +41,47 @@ test "log formats arguments the same way std.fmt does, callable at every level" 
     // comment) — this proves formatting-with-args doesn't crash across
     // the whole API surface, the same "callable, real backend" smoke
     // test runtime/platform/platform.zig's own logLine test performs.
-    debug("test", "count = {d}", .{42});
-    info("test", "user {s} signed in", .{"alice"});
-    warn("test", "retry {d}/{d}", .{ 2, 3 });
-    err("test", "failed: {s}", .{"timeout"});
+    //
+    // Silenced the same way and for the same reason as that test: the
+    // real write(2) still happens, just pointed at /dev/null instead of
+    // the terminal, so this passing test doesn't trip zig 0.16's build
+    // runner into printing a misleading "failed command:" line for a
+    // step whose captured stderr merely happens to be non-empty.
+    silenceRealStderr(struct {
+        fn run() void {
+            debug("test", "count = {d}", .{42});
+            info("test", "user {s} signed in", .{"alice"});
+            warn("test", "retry {d}/{d}", .{ 2, 3 });
+            err("test", "failed: {s}", .{"timeout"});
+        }
+    }.run);
+}
+
+/// See `runtime/platform/platform.zig`'s copy of this same helper for
+/// the full rationale — duplicated rather than shared across a module
+/// boundary for a two-call-site, test-only helper.
+fn silenceRealStderr(run: fn () void) void {
+    if (builtin.os.tag != .linux) {
+        run();
+        return;
+    }
+    const linux = std.os.linux;
+    const devnull_raw = linux.open("/dev/null", linux.O{ .ACCMODE = .WRONLY }, 0);
+    const devnull_fd: isize = @bitCast(devnull_raw);
+    if (devnull_fd < 0) {
+        run();
+        return;
+    }
+    const saved_raw = linux.dup(2);
+    const saved_fd: isize = @bitCast(saved_raw);
+    if (saved_fd < 0) {
+        _ = linux.close(@intCast(devnull_fd));
+        run();
+        return;
+    }
+    _ = linux.dup2(@intCast(devnull_fd), 2);
+    run();
+    _ = linux.dup2(@intCast(saved_fd), 2);
+    _ = linux.close(@intCast(saved_fd));
+    _ = linux.close(@intCast(devnull_fd));
 }

@@ -58,6 +58,17 @@ fn coreModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     lib_root.addImport("zmp", zmp);
     lib_root.addImport("zmp_std", zmp_std);
     lib_root.addImport("api", api);
+    // The same comptime structural fingerprint genabi embeds in
+    // zmp.abi.json's `abi_hash` field, exported here for real as
+    // `zmp_abi_hash()` — see abihash.zig's doc comment for why sharing
+    // this one function (not genabi's full reflection machinery) is
+    // what keeps the two values guaranteed to agree.
+    const abihash = b.createModule(.{
+        .root_source_file = b.path("tools/genabi/abihash.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    lib_root.addImport("abihash", abihash);
     return .{ .zmp = zmp, .zmp_std = zmp_std, .api = api, .lib_root = lib_root };
 }
 
@@ -84,6 +95,27 @@ fn buildGenabi(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+
+    // --- Phase 2: what a consuming project's build.zig actually gets
+    // via `b.dependency("zmp", .{}).module("zmp")` /
+    // `.module("zmp_std")`, per build.zig.zon. `b.addModule` (not
+    // `coreModules`'s internal `b.createModule`) is what makes a module
+    // visible outside this build.zig at all — registered exactly once,
+    // here, for the target/optimize the CONSUMER asked for (not
+    // `coreModules`'s many other internal calls, one per matrix row/
+    // wasm target/genabi build, which stay build-local via
+    // `createModule` since a consumer never needs those).
+    const public_zmp = b.addModule("zmp", .{
+        .root_source_file = b.path("runtime/zmp.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const public_zmp_std = b.addModule("zmp_std", .{
+        .root_source_file = b.path("zmp-std/std.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    public_zmp_std.addImport("zmp", public_zmp);
 
     // --- host-native static library (default `zig build`) ---
     const host_mods = coreModules(b, target, optimize);
@@ -113,6 +145,25 @@ pub fn build(b: *std.Build) void {
     const run_conformance = b.addRunArtifact(conformance_exe);
     const conformance_step = b.step("conformance", "Run the native C ABI conformance test against the host static library");
     conformance_step.dependOn(&run_conformance.step);
+
+    // --- benchmarks (Phase 6's "measured, not projected") ---
+    // Always ReleaseFast regardless of -Doptimize: benchmarking a Debug
+    // build measures safety checks and unoptimized code, not the
+    // framework — a number nobody should compare against anything.
+    {
+        const bench_mods = coreModules(b, target, .ReleaseFast);
+        const bench_mod = b.createModule(.{
+            .root_source_file = b.path("tools/bench/main.zig"),
+            .target = target,
+            .optimize = .ReleaseFast,
+        });
+        bench_mod.addImport("zmp", bench_mods.zmp);
+        bench_mod.addImport("zmp_std", bench_mods.zmp_std);
+        const bench_exe = b.addExecutable(.{ .name = "bench", .root_module = bench_mod });
+        const run_bench = b.addRunArtifact(bench_exe);
+        const bench_step = b.step("bench", "Run the runtime/http benchmark suite (ReleaseFast)");
+        bench_step.dependOn(&run_bench.step);
+    }
 
     // --- cross-compile matrix: one isolated output dir per platform/arch ---
     const matrix_step = b.step("matrix", "Cross-compile the core static lib for every supported platform/arch");
@@ -169,6 +220,29 @@ pub fn build(b: *std.Build) void {
     const store_probe_step = b.step("store-probe-wasm", "Build the wasm32-freestanding zmp.store host-import probe");
     store_probe_step.dependOn(&install_store_probe.step);
 
+    // --- zmp.store's WASI file-I/O backend: a standalone probe ---
+    // Proves the real path_open/fd_read/fd_write/path_unlink_file
+    // plumbing in runtime/platform/wasm.zig's `wasi_fs` against an
+    // actual preopened directory (see the Node harness that runs this
+    // with node:wasi and a real --preopens mapping).
+    const wasi_probe_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
+    const wasi_store_probe_zmp = b.createModule(.{
+        .root_source_file = b.path("runtime/zmp.zig"),
+        .target = wasi_probe_target,
+        .optimize = optimize,
+    });
+    const wasi_store_probe_mod = b.createModule(.{
+        .root_source_file = b.path("zmp-std/store/wasi_store_probe.zig"),
+        .target = wasi_probe_target,
+        .optimize = optimize,
+    });
+    wasi_store_probe_mod.addImport("zmp", wasi_store_probe_zmp);
+    const wasi_store_probe_exe = b.addExecutable(.{ .name = "wasi_store_probe", .root_module = wasi_store_probe_mod });
+    wasi_store_probe_exe.rdynamic = true; // keep `run` exported alongside the real `_start`
+    const install_wasi_store_probe = b.addInstallArtifact(wasi_store_probe_exe, .{ .dest_dir = .{ .override = .{ .custom = "targets/wasi-probes" } } });
+    const wasi_store_probe_step = b.step("wasi-store-probe", "Build the wasm32-wasi zmp.store file-I/O probe");
+    wasi_store_probe_step.dependOn(&install_wasi_store_probe.step);
+
     // --- zmp.log's wasm host-import backend: a standalone probe ---
     // Nothing in examples/ledger calls zmp.log either — same reasoning
     // as the store probe above, for zmp_host_log this time.
@@ -195,6 +269,34 @@ pub fn build(b: *std.Build) void {
     const install_log_probe = b.addInstallArtifact(log_probe_exe, .{ .dest_dir = .{ .override = .{ .custom = "targets/wasm32-web" } } });
     const log_probe_step = b.step("log-probe-wasm", "Build the wasm32-freestanding zmp.log host-import probe");
     log_probe_step.dependOn(&install_log_probe.step);
+
+    // --- zmp.crypto.randomBytes's wasm host-import backend: a standalone probe ---
+    // Nothing in examples/ledger calls zmp.crypto.randomBytes either —
+    // same reasoning as the store/log probes above, for
+    // zmp_host_random_bytes this time.
+    const random_probe_zmp = b.createModule(.{
+        .root_source_file = b.path("runtime/zmp.zig"),
+        .target = wasm_target,
+        .optimize = optimize,
+    });
+    const random_probe_zmp_std = b.createModule(.{
+        .root_source_file = b.path("zmp-std/std.zig"),
+        .target = wasm_target,
+        .optimize = optimize,
+    });
+    random_probe_zmp_std.addImport("zmp", random_probe_zmp);
+    const random_probe_mod = b.createModule(.{
+        .root_source_file = b.path("zmp-std/crypto/wasm_random_probe.zig"),
+        .target = wasm_target,
+        .optimize = optimize,
+    });
+    random_probe_mod.addImport("zmp_std", random_probe_zmp_std);
+    const random_probe_exe = b.addExecutable(.{ .name = "random_probe", .root_module = random_probe_mod });
+    random_probe_exe.entry = .disabled;
+    random_probe_exe.rdynamic = true;
+    const install_random_probe = b.addInstallArtifact(random_probe_exe, .{ .dest_dir = .{ .override = .{ .custom = "targets/wasm32-web" } } });
+    const random_probe_step = b.step("random-probe-wasm", "Build the wasm32-freestanding zmp.crypto.randomBytes host-import probe");
+    random_probe_step.dependOn(&install_random_probe.step);
 
     // --- genabi: comptime-reflects api.zig, emits zmp.abi.json (§3.1) ---
     //
@@ -240,4 +342,18 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&b.addRunArtifact(api_tests).step);
     test_step.dependOn(&b.addRunArtifact(core_tests).step);
     test_step.dependOn(&run_conformance.step);
+
+    // abihash.zig is imported by both genabi (main.zig, same directory,
+    // no module wiring needed) and lib_root (as the "abihash" module
+    // above) — neither call site's own test aggregator reaches its
+    // tests (lib.zig calls `computeAbiHash` but has no `test { _ = ...
+    // }` discarding it, the same gap dns.zig hit under http.zig before
+    // this exact fix), so it gets its own direct addTest here instead.
+    const abihash_mod = b.createModule(.{
+        .root_source_file = b.path("tools/genabi/abihash.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const abihash_tests = b.addTest(.{ .root_module = abihash_mod });
+    test_step.dependOn(&b.addRunArtifact(abihash_tests).step);
 }

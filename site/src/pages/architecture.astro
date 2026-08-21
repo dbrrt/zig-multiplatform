@@ -1,0 +1,194 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SectionHeading from '../components/SectionHeading.astro';
+
+const abiHashSample = `// tools/genabi's manifest embeds abi_hash — the same value
+// the compiled library reports for real:
+export fn zmp_abi_hash() u64 {
+    return abihash.computeAbiHash(api);
+}`;
+
+const layers = [
+  {
+    title: 'runtime/core/',
+    sub: 'platform-independent',
+    body: 'Handle + HandleTable (generation-checked, refcounted), Callback, Future, EventLoop, Guard. Compiles identically for every target in the build matrix — nothing here may import platform/*.',
+  },
+  {
+    title: 'runtime/platform/',
+    sub: 'one file per platform family',
+    body: 'apple.zig, android.zig, linux.zig, windows.zig, wasm.zig, other.zig — behind a comptime dispatcher. A Capabilities struct declares what is real per target; a comptime block rejects a platform file that forgets a required declaration.',
+  },
+  {
+    title: 'runtime/reactor_pump.zig',
+    sub: 'cross-platform glue, deliberately neither of the above',
+    body: 'Bridges the platform Reactor (epoll on Linux/Android) into EventLoop via a real background thread that posts — never calls directly — so reactor-driven completion goes through the same queue-drain point every other posted task does.',
+  },
+];
+
+const abiSteps = [
+  'A pub struct with any method is an object: identity, a generation-checked Handle, refcounted by the host GC hook.',
+  'A pub struct with only fields is a record: copied by value across the boundary, offsets computed from the matching extern struct in wire.zig.',
+  'Zig error sets are structural — an inferred error set gets a compiler-generated name, so every exported method returns a named one, kept exhaustive on every generated binding.',
+  'Allocator, *EventLoop, ?Guard parameters are excluded from the manifest — runtime plumbing the framework supplies, never something a generated binding has to pass.',
+];
+---
+<BaseLayout title="Architecture" description="How ZMP's comptime reflection, C ABI, and platform layer actually fit together.">
+  <section class="page-hero">
+    <div class="container">
+      <span class="eyebrow">how it fits together</span>
+      <h1>The framework is three small, honest layers.</h1>
+      <p class="page-hero__lede">
+        No layer pretends to be more finished than it is — a capability flag and a real
+        primitive, or an explicit gap, for everything the framework touches.
+      </p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <SectionHeading index="1" eyebrow="the runtime" title="Three files, three jobs, one comptime contract" />
+      <div class="layers">
+        {layers.map((l) => (
+          <article class="layer">
+            <span class="layer__sub eyebrow">{l.sub}</span>
+            <h3>{l.title}</h3>
+            <p>{l.body}</p>
+          </article>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <section class="section section--alt">
+    <div class="container">
+      <SectionHeading index="2" eyebrow="the object model" title="Classification is structural, not annotated" />
+      <ol class="abi-steps">
+        {abiSteps.map((s) => <li>{s}</li>)}
+      </ol>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <SectionHeading index="3" eyebrow="staying honest across a rebuild" title="A structural fingerprint, computed the same way twice" />
+      <div class="split">
+        <div>
+          <p>
+            <code>zmp_abi_hash()</code> is a comptime structural fingerprint of an API surface —
+            computed by the exact same function inside <code>genabi</code> (which writes it into
+            <code>zmp.abi.json</code>) and inside the compiled library itself. A generated binding
+            compares its own baked-in value against the library's at load time: a stale binding, or
+            a library rebuilt without regenerating bindings, is a loud, named error instead of a
+            wrong field offset three calls later.
+          </p>
+          <p>
+            Getting this right took three real bugs, each caught only by building the actual
+            library and calling the actual export — not by inspection: hashing a declaration's own
+            name instead of recursing into it; an anonymous struct's <code>@typeName</code>
+            embedding a compiler-internal counter that differs across two separate compilations;
+            and a self-referential <code>*Self</code> parameter causing runaway monomorphization.
+            All three are documented, with the exact repro, in the function's own source comment.
+          </p>
+        </div>
+        <pre class="code-panel"><code>{abiHashSample}</code></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section--alt">
+    <div class="container">
+      <SectionHeading index="4" eyebrow="the C ABI" title="Handles are a bare u64, records cross by const pointer" />
+      <p class="constrained">
+        Every ZMP object handle is a packed <code>index</code> + <code>generation</code> pair —
+        a bare scalar, never a struct passed by value, because wasm32, AArch64, and x86-64 lower
+        small structs-by-value differently (register-splitting vs. indirect). Records are passed by
+        const pointer for the same reason. This isn't a detail found in a design review — it's the
+        exact bug the ledger example's own conformance test caught the first time it ran against an
+        earlier by-value ABI: a <code>RuntimeError: unreachable</code> from a struct field landing
+        at the wrong offset.
+      </p>
+      <p class="constrained">
+        The native C ABI conformance test (<code>examples/ledger/core/conformance.c</code>) runs
+        the same operation sequence the generated TypeScript binding's own test runs — construct,
+        add a person, add an expense, settle, release — through the real <code>zmp_abi.h</code> C
+        header, with 8 real POSIX threads hammering one handle 2,000 times each to prove the
+        per-object lock actually holds under concurrency. It's proven to matter by breaking it on
+        purpose first: the same test run with the lock removed produced 7,996 instead of 40,000 —
+        a genuine lost-update race, not a hypothetical one.
+      </p>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .page-hero { padding: 4.5rem 0 3rem; }
+  .page-hero h1 { margin: 1rem 0 1rem; max-width: 42rem; }
+  .page-hero__lede { max-width: 34rem; }
+
+  .section { padding: 4rem 0; }
+  .section--alt { background: var(--surface); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+
+  .layers {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1.5rem;
+  }
+  .layer {
+    padding: 1.5rem;
+    border: 1px solid var(--line-bright);
+    border-radius: 6px;
+  }
+  .layer__sub { display: block; margin-bottom: 0.6rem; font-size: 0.66rem; }
+  .layer h3 { font-size: 1rem; margin-bottom: 0.6rem; }
+  .layer p { font-size: 0.88rem; margin: 0; }
+
+  .abi-steps {
+    list-style: none;
+    counter-reset: step;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1.1rem;
+    max-width: 42rem;
+  }
+  .abi-steps li {
+    counter-increment: step;
+    position: relative;
+    padding-left: 2.6rem;
+    color: var(--text);
+    font-size: 0.95rem;
+  }
+  .abi-steps li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: -0.15rem;
+    width: 1.8rem;
+    height: 1.8rem;
+    display: grid;
+    place-items: center;
+    background: var(--surface-2);
+    border: 1px solid var(--line-bright);
+    border-radius: 4px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.8rem;
+    color: var(--accent);
+  }
+
+  .split {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr;
+    gap: 2.5rem;
+    align-items: start;
+  }
+  .code-panel { margin: 0; font-size: 0.8rem; position: sticky; top: 6rem; }
+  .constrained { max-width: 42rem; }
+
+  @media (max-width: 900px) {
+    .layers { grid-template-columns: 1fr; }
+    .split { grid-template-columns: 1fr; }
+    .code-panel { position: static; }
+  }
+</style>

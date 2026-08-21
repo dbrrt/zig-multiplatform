@@ -7,6 +7,7 @@
 pub const ZmpCounterError = enum(c_int) {
     ok = 0,
     would_go_negative = 1,
+    persist_failed = 2,
 };
 
 /// A bare u64, not an extern struct — see the comment on `zmp_handle` in

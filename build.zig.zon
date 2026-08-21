@@ -1,0 +1,45 @@
+.{
+    // This is the default name used by packages depending on this one — a
+    // consuming project's build.zig.zon would add ZMP under this key
+    // (`.zmp = .{ .path = "..." }` for now; a real registry/git URL once
+    // one exists — see the README's Phase 2 roadmap notes).
+    .name = .zmp,
+
+    // A real semver, not a placeholder: `zmp init`'s Phase 1 (vendoring a
+    // frozen source copy) predates this file; this is the beginning of
+    // Phase 2 (a versioned dependency a consumer can actually pin and
+    // upgrade). 0.1.0, not 0.0.0 — the runtime/zmp-std surface this
+    // package exposes is the same one every test and probe in this repo
+    // already exercises, not an untested placeholder.
+    .version = "0.1.0",
+
+    // Generated once via `zig build` reporting the required value for
+    // `.name = .zmp` — see this field's own upstream doc comment on what
+    // NOT to do with it (never regenerate this just to "clean it up";
+    // only a genuine fork of this project's identity should touch it).
+    .fingerprint = 0x267150423adeaf83,
+
+    .minimum_zig_version = "0.16.0",
+
+    .dependencies = .{},
+
+    // What a consumer actually gets when depending on this package:
+    // the platform-independent runtime (`runtime/`), the zmp-std
+    // portability layer (`zmp-std/`), and genabi's comptime reflection +
+    // ABI-hash core (`tools/genabi/main.zig` + `abihash.zig`) — the same
+    // three pieces `zmp init`'s vendoring copies today (see
+    // `tools/init/scaffold.sh`). Deliberately NOT `examples/`,
+    // `tools/gen-*`, or this repo's own `build.zig`: those are this
+    // repo's own demo and generator CLIs, not part of what a consuming
+    // project's build.zig links against.
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "runtime",
+        "zmp-std",
+        "tools/genabi/main.zig",
+        "tools/genabi/abihash.zig",
+        "README.md",
+        "VERSIONING.md",
+    },
+}

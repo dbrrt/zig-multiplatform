@@ -94,8 +94,12 @@ pub const Ledger = zmp.exported(struct {
 
     /// Async boundary (§7): generated as `async throws` in Swift, `suspend
     /// fun` in Kotlin, a `Promise` in TS — all from one `zmp.Future(T)`.
-    pub fn settle(self: *Self, loop: *zmp.EventLoop) *zmp.Future(LedgerError!Receipt) {
-        return self.inner.settleAsync(loop);
+    /// `guard` is the §4.3 locking hook lib.zig supplies so the posted
+    /// completion task locks this object while it runs — see the doc
+    /// comment on `ledger.Ledger.settleAsync` for why domain logic itself
+    /// stays oblivious to what's actually being locked.
+    pub fn settle(self: *Self, loop: *zmp.EventLoop, guard: ?zmp.Guard) *zmp.Future(LedgerError!Receipt) {
+        return self.inner.settleAsync(loop, guard);
     }
 
     /// Callback registration (§4.1). The generated wrapper turns this into

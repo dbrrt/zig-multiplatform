@@ -15,12 +15,35 @@ pub const caps = @import("platform.zig").Capabilities{
     .blocking_forbidden = false,
     .has_native_wall_clock = true,
     .has_file_io = true,
+    .has_raw_sockets = true,
+    .has_reactor = true,
 };
 
 pub const readFileAlloc = shared.linux_syscall_fs.readFileAlloc;
 pub const writeFileAll = shared.linux_syscall_fs.writeFileAll;
 pub const deleteFile = shared.linux_syscall_fs.deleteFile;
 pub const logLine = shared.linux_syscall_fs.logLine;
+pub const sleepMs = shared.linux_syscall_fs.sleepMs;
+pub const randomBytes = shared.linux_syscall_fs.randomBytes;
+pub const TcpConnection = shared.linux_syscall_fs.TcpConnection;
+pub const tcpConnect = shared.linux_syscall_fs.tcpConnect;
+pub const tcpSend = shared.linux_syscall_fs.tcpSend;
+pub const tcpRecv = shared.linux_syscall_fs.tcpRecv;
+pub const tcpClose = shared.linux_syscall_fs.tcpClose;
+pub const tcpSetNonBlocking = shared.linux_syscall_fs.tcpSetNonBlocking;
+pub const tcpConnectNonBlocking = shared.linux_syscall_fs.tcpConnectNonBlocking;
+pub const tcpConnectCheck = shared.linux_syscall_fs.tcpConnectCheck;
+pub const UdpConnection = shared.linux_syscall_fs.UdpConnection;
+pub const udpConnect = shared.linux_syscall_fs.udpConnect;
+pub const udpSend = shared.linux_syscall_fs.udpSend;
+pub const udpRecv = shared.linux_syscall_fs.udpRecv;
+pub const udpClose = shared.linux_syscall_fs.udpClose;
+pub const Reactor = shared.linux_syscall_fs.Reactor;
+pub const reactorCreate = shared.linux_syscall_fs.reactorCreate;
+pub const reactorAdd = shared.linux_syscall_fs.reactorAdd;
+pub const reactorRemove = shared.linux_syscall_fs.reactorRemove;
+pub const reactorWait = shared.linux_syscall_fs.reactorWait;
+pub const reactorClose = shared.linux_syscall_fs.reactorClose;
 
 pub fn nowMs() i64 {
     // Direct syscall — no libc dependency, so the static lib links into

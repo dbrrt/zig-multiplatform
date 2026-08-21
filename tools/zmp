@@ -18,6 +18,8 @@ zmp — Zig Multiplatform CLI
                          (iOS, iOS-sim, macOS, Android, Windows, Linux) into
                          zig-out/targets/<platform-arch>/
   zmp wasm               Build the wasm32-freestanding web target
+  zmp bench              Run the benchmark suite (ReleaseFast): HandleTable,
+                         EventLoop, and both http clients over real loopback
   zmp bindings           Regenerate zmp.abi.json (host layout: Swift/Kotlin/native)
   zmp bindings --check   Regenerate and diff against the committed copy;
                          exits nonzero on drift (wire this into CI)
@@ -29,9 +31,17 @@ zmp — Zig Multiplatform CLI
   zmp store-test         Build & run the zmp.store wasm host-import probe —
                          proves save/load/delete work through a real
                          host-import shim (zmp-std/store/test/*.mjs)
+  zmp wasi-store-test    Build & run the zmp.store WASI file-I/O probe —
+                         proves save/load/delete work through real
+                         path_open/fd_read/fd_write syscalls against a
+                         real preopened host directory
   zmp log-test           Build & run the zmp.log wasm host-import probe —
                          proves debug/info/warn/error all round-trip
                          through a real host-import shim (zmp-std/log/test/*.mjs)
+  zmp random-test        Build & run the zmp.crypto.randomBytes wasm
+                         host-import probe — proves two independent calls
+                         through a real CSPRNG host shim produce distinct,
+                         non-zero output (zmp-std/crypto/test/*.mjs)
   zmp conformance        Build & run the native C ABI conformance test — the
                          same operation sequence generated.test.mjs runs
                          against wasm, run here against the host static lib
@@ -39,11 +49,29 @@ zmp — Zig Multiplatform CLI
                          starter domain) at <dir> — vendors the current
                          runtime/zmp-std/genabi, builds and tests on its
                          own with no dependency on this repo
+  zmp init <name> <dir> --dep
+                         Same, but depends on this ZMP checkout as a real
+                         build.zig.zon package (a `path` dependency —
+                         see the scaffolded project's own README on what
+                         that means) instead of vendoring a frozen copy
   zmp package web        Assemble a real, installable npm package for the
                          web target (types stripped to plain JS via Node's
                          module.stripTypeScriptTypes), pack it, install
                          the tarball into a disposable project, and run
                          it — proving the package actually works installed
+  zmp demo               Build the wasm target, regenerate the TS binding
+                         from it, and run the GENERATED (not hand-written)
+                         binding's walkthrough — init/addPerson/addExpense/
+                         balanceOf/settle/onSync, with friendly ✓ output —
+                         against the real compiled wasm32-freestanding
+                         binary (examples/ledger/platforms/web/test/generated.test.mjs)
+  zmp ci                 The full verification sweep, one command: every
+                         step above that has ever caught a real bug this
+                         session, run in the same order a human would run
+                         them by hand after a change. Fails fast (first
+                         red step stops the run) so CI reports exactly
+                         which real capability broke, not a generic
+                         "something's wrong."
 
 Not attempted: `zmp package ios`/`android` (a real XCFramework/AAR needs
 Xcode/the Android SDK, unavailable in this sandbox) — see the design
@@ -72,16 +100,28 @@ case "$cmd" in
   conformance)
     zig build conformance
     ;;
+  bench)
+    zig build bench
+    ;;
   store-test)
     zig build store-probe-wasm
     node zmp-std/store/test/wasm_store_probe.test.mjs
+    ;;
+  wasi-store-test)
+    zig build wasi-store-probe
+    node zmp-std/store/test/wasi_store_probe.test.mjs
     ;;
   log-test)
     zig build log-probe-wasm
     node zmp-std/log/test/wasm_log_probe.test.mjs
     ;;
+  random-test)
+    zig build random-probe-wasm
+    node zmp-std/crypto/test/wasm_random_probe.test.mjs
+    ;;
   init)
-    ./tools/init/scaffold.sh "${2:-}" "${3:-}"
+    shift
+    ./tools/init/scaffold.sh "$@"
     ;;
   package)
     case "${2:-}" in
@@ -139,6 +179,56 @@ case "$cmd" in
     zig build wasm
     cp zig-out/targets/wasm32-web/ledger_core.wasm examples/ledger/platforms/web/ledger_core.wasm
     node examples/ledger/platforms/web/test/run.mjs
+    ;;
+  demo)
+    "$0" wasm
+    "$0" gen ts
+    node examples/ledger/platforms/web/test/generated.test.mjs
+    ;;
+  ci)
+    step() { echo; echo "=== zmp ci: $* ==="; }
+
+    step "test (runtime + core + zmp-std unit tests, native conformance)"
+    "$0" test
+
+    step "matrix (cross-compile every platform/arch row)"
+    "$0" matrix
+
+    step "bindings --check (manifest drift against the committed copy)"
+    "$0" bindings --check
+
+    step "web-test (wasm32-freestanding, exercised end to end in Node)"
+    "$0" web-test
+
+    step "store-test (zmp.store wasm host-import probe)"
+    "$0" store-test
+
+    step "wasi-store-test (zmp.store real WASI file-I/O probe)"
+    "$0" wasi-store-test
+
+    step "log-test (zmp.log wasm host-import probe)"
+    "$0" log-test
+
+    step "random-test (zmp.crypto.randomBytes wasm host-import probe)"
+    "$0" random-test
+
+    step "gen all + the generated-binding test (proves the GENERATED TS binding, not just the hand-written one)"
+    "$0" gen all
+    node examples/ledger/platforms/web/test/generated.test.mjs
+
+    step "package web (npm pack -> install into a disposable project -> run)"
+    "$0" package web
+
+    step "init round-trip (scaffold a standalone project, build + test it, no dependency on this repo)"
+    init_tmp="$(mktemp -d)"
+    trap 'rm -rf "$init_tmp"' EXIT
+    "$0" init ci-check "$init_tmp/ci-check"
+    (cd "$init_tmp/ci-check" && zig build test --summary all)
+    rm -rf "$init_tmp"
+    trap - EXIT
+
+    echo
+    echo "=== zmp ci: all steps passed ==="
     ;;
   *)
     usage
