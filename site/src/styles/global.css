@@ -1,135 +1,110 @@
-/* ZMP site — design tokens. Dark-first, deliberately: a schematic/
-   terminal identity for a systems-programming framework, not a toggled
-   light/dark pair. See site/README.md for the reasoning. */
-
-@font-face {
-  font-family: 'JetBrains Mono';
-  src: local('JetBrains Mono');
-}
+/* ZMP site — light, confident, kotlinlang.org/multiplatform-inspired.
+   A deliberate single-theme design: every color painted explicitly. */
 
 :root {
-  /* Ground */
-  --ink: #14171c;
-  --surface: #1b1f26;
-  --surface-2: #232833;
-  --surface-3: #2b313d;
-  --line: #2e343f;
-  --line-bright: #3c4452;
+  /* ground */
+  --bg: #ffffff;
+  --surface: #f4f4f7;
+  --surface-2: #ececf1;
+  --line: #dcdce4;
+  --line-strong: #c6c6d2;
 
-  /* Text */
-  --text: #e8e6df;
-  --text-dim: #9aa0ab;
-  --text-faint: #656c78;
+  /* text */
+  --text: #19191c;
+  --text-dim: #55555e;
+  --text-faint: #85858f;
 
-  /* Accent: a brass/amber "solder" warmth against the cool ground —
-     used sparingly, the one bold color in the system */
-  --accent: #e0a83a;
-  --accent-bright: #f0bd55;
-  --accent-ink: #2a1e08;
+  /* brand: JetBrains-family violet meeting Zig orange */
+  --accent: #6b57ff;
+  --accent-strong: #5540e0;
+  --accent-soft: #efecff;
+  --zig: #f7a41d;
+  --grad: linear-gradient(90deg, #6b57ff 0%, #b247e5 55%, #f7a41d 100%);
+  --grad-soft: linear-gradient(90deg, #f2efff 0%, #fdf3e2 100%);
 
-  /* Secondary: a muted teal, playing cool against the warm accent */
-  --accent-2: #5fb3ac;
+  /* semantic status */
+  --status-real: #14835b;
+  --status-real-soft: #e2f4ec;
+  --status-partial: #a56a00;
+  --status-partial-soft: #fdf1da;
+  --status-gap: #c73a3a;
+  --status-gap-soft: #fdeaea;
 
-  /* Semantic status — separate from the brand accent */
-  --status-real: #6fbf8f;
-  --status-real-soft: rgba(111, 191, 143, 0.12);
-  --status-partial: #e0a83a;
-  --status-partial-soft: rgba(224, 168, 58, 0.12);
-  --status-gap: #d97757;
-  --status-gap-soft: rgba(217, 119, 87, 0.12);
+  /* code: dark panels on the light page, KMP-style */
+  --code-bg: #19191c;
+  --code-text: #e8e8ef;
+  --code-dim: #9d9daa;
 
-  --radius: 3px;
-  --max-width: 72rem;
-  --content-width: 42rem;
+  --radius: 12px;
+  --radius-pill: 999px;
+  --max-width: 74rem;
 
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 * {
   box-sizing: border-box;
+  margin: 0;
 }
 
 html {
-  background: var(--ink);
+  scroll-behavior: smooth;
 }
 
 body {
-  margin: 0;
-  background: var(--ink);
+  background: var(--bg);
   color: var(--text);
-  font-family: 'Hanken Grotesk', -apple-system, 'Segoe UI', sans-serif;
-  font-size: 16px;
+  font-family: 'Manrope', -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 1rem;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  * {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
-  }
-}
-
 h1, h2, h3, h4 {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-weight: 700;
-  line-height: 1.15;
-  text-wrap: balance;
-  letter-spacing: -0.01em;
-  margin: 0;
+  font-family: 'Manrope', -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
   color: var(--text);
+  text-wrap: balance;
 }
 
-h1 { font-size: clamp(2.2rem, 5vw, 3.6rem); }
-h2 { font-size: clamp(1.5rem, 3vw, 2.1rem); }
-h3 { font-size: 1.25rem; }
-h4 { font-size: 1rem; letter-spacing: 0.02em; }
+h1 { font-size: clamp(2.4rem, 5.5vw, 4rem); }
+h2 { font-size: clamp(1.7rem, 3.4vw, 2.5rem); }
+h3 { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.01em; }
 
 p {
-  max-width: 38rem;
   color: var(--text-dim);
+  max-width: 65ch;
 }
 
 a {
-  color: var(--accent-2);
+  color: var(--accent-strong);
   text-decoration: none;
 }
-a:hover, a:focus-visible {
-  color: var(--accent-bright);
-}
-a:focus-visible, button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-code, pre, .mono {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-}
+a:hover { text-decoration: underline; }
 
 code {
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 0.1em 0.4em;
+  font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
   font-size: 0.88em;
-  color: var(--accent-bright);
+  background: var(--surface-2);
+  padding: 0.12em 0.4em;
+  border-radius: 6px;
 }
 
 pre {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 1.1rem 1.3rem;
+  background: var(--code-bg);
+  color: var(--code-text);
+  border-radius: var(--radius);
+  padding: 1.25rem 1.5rem;
   overflow-x: auto;
-  font-size: 0.88rem;
-  line-height: 1.55;
+  line-height: 1.65;
 }
 pre code {
   background: none;
-  border: none;
   padding: 0;
-  color: var(--text);
+  color: inherit;
+  font-size: 0.85rem;
 }
 
 .container {
@@ -138,44 +113,68 @@ pre code {
   padding: 0 1.5rem;
 }
 
+/* uppercase micro-label above headings */
 .eyebrow {
+  display: inline-block;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent-strong);
+}
+
+/* gradient-emphasized text, the brand gesture */
+.grad-text {
+  background: var(--grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* pill buttons */
+.btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.5em;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 0.72rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--accent);
+  gap: 0.5rem;
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 700;
+  padding: 0.8rem 1.7rem;
+  border-radius: var(--radius-pill);
+  border: 2px solid transparent;
+  cursor: pointer;
+  text-decoration: none;
 }
-.eyebrow::before {
-  content: '//';
-  color: var(--text-faint);
+.btn:hover { text-decoration: none; }
+.btn--primary {
+  background: var(--accent);
+  color: #ffffff;
 }
+.btn--primary:hover { background: var(--accent-strong); color: #ffffff; }
+.btn--ghost {
+  border-color: var(--line-strong);
+  color: var(--text);
+  background: var(--bg);
+}
+.btn--ghost:hover { border-color: var(--accent); color: var(--accent-strong); }
 
-.tabular {
-  font-variant-numeric: tabular-nums;
-}
-
-.overflow-x {
-  overflow-x: auto;
-}
+.tabular { font-variant-numeric: tabular-nums; }
 
 ::selection {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
 }
 
-hr {
-  border: none;
-  border-top: 1px solid var(--line);
-  margin: 0;
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

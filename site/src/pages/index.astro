@@ -1,319 +1,503 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
-import Stat from '../components/Stat.astro';
-import SectionHeading from '../components/SectionHeading.astro';
-import StatusPill from '../components/StatusPill.astro';
 
-const apiSample = `pub const Ledger = zmp.exported(struct {
-    const Self = @This();
-    inner: ledger.Ledger,
+// The shared core shown above the platform tabs — this is the actual
+// Counter domain `zmp init` scaffolds (tools/init/template/core/api.zig),
+// not pseudocode.
+const coreSample = `// core/api.zig — this file IS the interface. No IDL.
+pub const CounterError = error{
+    WouldGoNegative,
+    PersistFailed,
+};
 
-    pub fn addExpense(
-        self: *Self,
-        paid_by: Person,
-        amount: Money,
-        split_among: []const Person,
-    ) LedgerError!void {
-        return self.inner.addExpense(paid_by, amount, split_among);
+pub const Counter = zmp.exported(struct {
+    pub fn increment(self: *Self, by: i64)
+        CounterError!void
+    {
+        return self.inner.increment(by);
+    }
+    pub fn value(self: *Self) i64 {
+        return self.inner.value();
     }
 });`;
 
-const pipeline = [
-  { label: 'api.zig', detail: 'ordinary Zig — the interface IS the code' },
-  { label: 'genabi', detail: 'comptime @typeInfo walk, zero IDL' },
-  { label: 'zmp.abi.json', detail: 'one manifest, target-correct wire layout' },
-  { label: 'generated bindings', detail: 'TS today; Swift/Kotlin types real, bodies next' },
+const initTerminal = `$ zmp init hello ./hello
+scaffolded hello at ./hello
+$ cd hello && zig build test
+Build Summary: 9/9 steps succeeded; 106/106 tests passed`;
+
+// Hand-tokenized for color syntax in the "Try it" terminal — no
+// highlighter dependency, just the handful of token classes an install
+// script actually needs: the command itself, its subcommand/args,
+// path-shaped tokens, and the `&&` operator.
+type Tok = { t: string; c?: 'cmd' | 'sub' | 'path' | 'op' };
+const tryItLines: Tok[][] = [
+  [{ t: 'git', c: 'cmd' }, { t: ' clone ' }, { t: 'https://github.com/dbrrt/zig-multiplatform', c: 'path' }],
+  [{ t: 'cd', c: 'cmd' }, { t: ' zig-multiplatform', c: 'path' }],
+  [{ t: './tools/zmp', c: 'cmd' }, { t: ' init ' }, { t: 'hello', c: 'sub' }, { t: ' ' }, { t: './hello', c: 'path' }],
+  [{ t: 'cd', c: 'cmd' }, { t: ' hello ' }, { t: '&&', c: 'op' }, { t: ' zig', c: 'cmd' }, { t: ' build ' }, { t: 'test', c: 'sub' }],
 ];
 
-const pillars = [
+// One C snippet — it is the same on every native platform, which is the
+// point. Function names are from the scaffolded counter_abi.h verbatim.
+const cSample = `#include "counter_abi.h"
+
+zmp_handle h;
+zmp_counter_init(&h);
+zmp_counter_increment(h, 1);
+printf("%lld\\n", zmp_counter_value(h)); // 1
+zmp_counter_release(h);`;
+
+const tsSample = `import { Counter } from "./generated/counter";
+
+const counter = await Counter.create();
+await counter.increment(1n);
+console.log(await counter.value()); // 1n`;
+
+const swiftSample = `// Generated/Counter.generated.swift — types are
+// generated today; method bodies still call the
+// C ABI below by hand.
+let counter = try Counter()
+try counter.increment(by: 1)
+print(counter.value()) // 1`;
+
+const kotlinSample = `// Generated/Counter.generated.kt — same state as
+// Swift: generated types, hand-wired JNI calls.
+val counter = Counter()
+counter.increment(1)
+println(counter.value()) // 1`;
+
+interface PlatformTab {
+  id: string;
+  label: string;
+  icon: string; // inline SVG path data, 24x24 viewBox
+  build: string;
+  code: string;
+  lang: string;
+  status: string;
+}
+
+const platformTabs: PlatformTab[] = [
   {
-    title: 'No IDL, ever',
-    body: 'genabi reflects your actual Zig types at comptime — records, enums, closed error sets, async methods, callbacks — into one manifest. The interface is the code you already wrote.',
+    id: 'android',
+    label: 'Android',
+    icon: 'M7 9h10v8a2 2 0 0 1-2 2h-1v3h-2v-3h-2v3H8v-3H7a2 2 0 0 1-2-2V9h2zm-3 0a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2M8 4l-1.2-2m9.2 2 1.2-2M9.5 6.2h.01M14.5 6.2h.01',
+    build: 'zig build matrix   # → zig-out/targets/android-aarch64/',
+    code: kotlinSample,
+    lang: 'Kotlin',
+    status: 'core cross-compiles ✓ · generated Kotlin types ✓ · generated call bodies: not yet — the C ABI works today',
   },
   {
-    title: 'One C ABI, everywhere',
-    body: 'A single static library, cross-compiled for native/iOS/Android/wasm, exposes the identical C surface. No per-platform reimplementation of the boundary.',
+    id: 'ios',
+    label: 'iOS',
+    icon: 'M13 7c.1-1.8 1.5-3.3 3.1-3.5.1 1.8-1.4 3.4-3.1 3.5zm2.4 1.5c-1.6-.1-2.4 1-3.4 1s-2-1-3.4-1C6.4 8.5 4.5 10.3 4.5 13.4c0 3.2 2.3 7.1 4.1 7.1.9 0 1.5-.6 2.9-.6s2 .6 2.9.6c1.8 0 4-3.6 4.1-5.4-1.9-.7-2.7-2.3-2.7-3.8 0-1.7 1.1-2.7 1.5-3-.7-1-1.9-1.7-2.9-1.8z',
+    build: 'zig build matrix   # → zig-out/targets/ios-aarch64/',
+    code: swiftSample,
+    lang: 'Swift',
+    status: 'core cross-compiles ✓ · generated Swift types ✓ · generated call bodies: not yet — the C ABI works today',
   },
   {
-    title: 'Honest by construction',
-    body: 'A capability flag and a real syscall — or an explicit NotImplementedOnThisPlatform — for every platform primitive. Nothing ships "should work, untested."',
+    id: 'windows',
+    label: 'Windows',
+    icon: 'M4 5.5 11 4.5v7H4v-6zm0 13 7 1v-7H4v6zm8-14.2L20 3v8.5h-8V4.3zm0 15.4 8 1.3V12.5h-8v7.2z',
+    build: 'zig build matrix   # → zig-out/targets/windows-x86_64/',
+    code: cSample,
+    lang: 'C',
+    status: 'core cross-compiles ✓ · runtime clock/logging/CSPRNG ✓ · file I/O and sockets return NotImplementedOnThisPlatform, stated in code',
   },
+  {
+    id: 'linux',
+    label: 'Linux',
+    icon: 'M12 2.5c-2.6 0-4.2 2-4.2 4.8 0 1.5-.6 2.6-1.4 3.9-.9 1.4-1.9 2.9-1.9 5 0 3 2.2 5.3 4.5 5.3h6c2.3 0 4.5-2.3 4.5-5.3 0-2.1-1-3.6-1.9-5-.8-1.3-1.4-2.4-1.4-3.9 0-2.8-1.6-4.8-4.2-4.8zM10.2 7h.01M13.8 7h.01M10.8 9.2h2.4L12 10.8z',
+    build: 'zig build test     # native — the fully-tested row',
+    code: cSample,
+    lang: 'C',
+    status: 'everything tested in this repo runs here: raw syscalls (no libc), epoll reactor, async HTTP, the whole 108-test suite',
+  },
+  {
+    id: 'macos',
+    label: 'macOS',
+    icon: 'M4 5a1.5 1.5 0 0 1 1.5-1.5h13A1.5 1.5 0 0 1 20 5v10a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 15V5zm-1.5 13h19a2.5 2.5 0 0 1-2.5 2.5H5A2.5 2.5 0 0 1 2.5 18z',
+    build: 'zig build matrix   # → zig-out/targets/macos-aarch64/',
+    code: cSample,
+    lang: 'C',
+    status: 'core cross-compiles ✓ (Intel + Apple Silicon) · runtime uses libc here · not exercised on real hardware in this repo — said plainly',
+  },
+  {
+    id: 'web',
+    label: 'Web',
+    icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 0c-2.5 2.4-3.8 5.6-3.8 9s1.3 6.6 3.8 9m0-18c2.5 2.4 3.8 5.6 3.8 9s-1.3 6.6-3.8 9M3.5 9h17M3.5 15h17',
+    build: 'zmp wasm && zmp gen ts   # compile + generate the binding',
+    code: tsSample,
+    lang: 'TypeScript',
+    status: 'the most complete target: generated TS binding tested end-to-end against the compiled wasm, shipped as a real npm package',
+  },
+];
+
+const howItWorks = [
+  { n: '1', text: 'You write ordinary Zig. A pub struct with methods is an object; a pub struct with only fields is a record. No annotations, no schema file.' },
+  { n: '2', text: 'genabi reflects your api.zig at compile time (@typeInfo) into one wire manifest — run twice, natively and under wasm, because pointer sizes differ and the manifest must tell the truth for each.' },
+  { n: '3', text: 'The same core compiles to a static library for every target: 10 platform/arch rows in one build matrix, from one machine, no per-platform SDKs for the core itself.' },
+  { n: '4', text: 'Generators turn the manifest into typed bindings. An ABI hash is baked into both the library and every binding; a mismatch is a loud error at load time, not a wrong field offset at 2am.' },
+];
+
+const works = [
+  'Runtime core: generation-checked handles, event loop, futures — 108 tests',
+  'Cross-compilation to all 10 targets, verified in one command (zmp ci)',
+  'Generated TypeScript binding, tested against the real compiled wasm',
+  'Standard library: time, log, serde, store, task, crypto, http (incl. non-blocking async on Linux)',
+  'Multi-threaded C ABI conformance test — 8 threads, 40,000 contended ops, zero lost updates',
+  'Benchmarked, not projected: handle resolve ~0.8ns, async HTTP ~30k req/s on loopback',
+];
+
+const notYet = [
+  'Swift and Kotlin generated method bodies (types generate today; calls are hand-wired C ABI)',
+  'TLS — http is plaintext-only',
+  'Async I/O beyond Linux/Android (kqueue and IOCP reactors)',
+  'XCFramework / AAR packaging',
+  'A 1.0 stability promise — deliberately unmade',
 ];
 ---
 <BaseLayout title="ZMP — Zig Multiplatform">
+  <!-- hero -->
   <section class="hero">
-    <div class="container hero__inner">
-      <div class="hero__grid" aria-hidden="true"></div>
-      <span class="eyebrow">Kotlin Multiplatform, rebuilt for Zig</span>
-      <h1>One Zig core.<br />Every platform's own ABI.<br /><span class="accent-text">No IDL in between.</span></h1>
+    <div class="container">
+      <h1>One Zig codebase.<br />Android, iOS, Windows, Linux, macOS, web.</h1>
       <p class="hero__lede">
-        ZMP reflects your Zig API at comptime into a wire manifest, compiles one core to
-        native, iOS, Android, and wasm, and generates the platform bindings from it —
-        so the interface you ship is the interface you wrote, not a translation of it.
+        Write your app's logic once in Zig. ZMP compiles it for every platform and generates
+        the typed bindings, so your Swift, Kotlin, TypeScript, and C code call it natively.
+        UIs stay native. There is no IDL — your source is the interface.
       </p>
-      <div class="hero__actions">
-        <a class="btn btn--primary" href="/get-started">zmp init →</a>
-        <a class="btn btn--ghost" href="/architecture">See how it works</a>
-      </div>
-      <div class="hero__stats">
-        <Stat value="108/108" label="unit tests passing" />
-        <Stat value="10" label="cross-compiled targets" />
-        <Stat value="7 / 8" label="§6 stdlib modules real" />
-        <Stat value="0" label="external deps for crypto, DNS, HTTP" />
-      </div>
+      <pre class="hero__terminal"><code>{initTerminal}</code></pre>
+      <p class="hero__note">
+        That's a real run, not marketing: <code>zmp init</code> scaffolds a working counter
+        app core, and its test suite passes before you've written a line.
+      </p>
     </div>
   </section>
 
-  <section class="section">
+  <!-- hello counter, per platform -->
+  <section class="section section--band">
     <div class="container">
-      <SectionHeading index="1" eyebrow="the bet" title="The interface definition is ordinary Zig" />
-      <div class="split">
-        <div class="split__text">
-          <p>
-            Kotlin Multiplatform's <code>expect</code>/<code>actual</code> works, but the tooling
-            around it — Gradle, a UDL-shaped binding layer for anything beyond the JVM — adds real
-            weight. ZMP's answer is comptime reflection: <code>tools/genabi</code> walks your
-            <code>api.zig</code> via <code>@typeInfo</code> and classifies it structurally —
-            a pub struct with any method is an <em>object</em> behind a generation-checked handle;
-            a pub struct with only fields is a <em>record</em>, copied by value. No annotations,
-            no separate schema file to keep in sync.
-          </p>
-          <p>
-            Wire layout is target-dependent — an 8-byte pointer on native/iOS/Android, 4 bytes on
-            wasm32 — so genabi runs twice: once for the host, once cross-compiled to
-            <code>wasm32-wasi</code> and executed under Node's WASI implementation, to get the
-            wasm32-correct offsets a generator actually needs.
-          </p>
-        </div>
-        <pre class="code-panel"><code>{apiSample}</code></pre>
-      </div>
-    </div>
-  </section>
-
-  <section class="section section--pipeline">
-    <div class="container">
-      <SectionHeading index="2" eyebrow="the pipeline" title="From one file to every platform's binding" />
-      <div class="pipeline">
-        {pipeline.map((step, i) => (
-          <>
-            <div class="pipeline__step">
-              <span class="pipeline__index tabular">{`0${i + 1}`}</span>
-              <span class="pipeline__label">{step.label}</span>
-              <span class="pipeline__detail">{step.detail}</span>
+      <h2>Hello, counter — on every platform</h2>
+      <p class="section-lede">
+        The scaffolded project exports this counter. Pick a platform to see what calling it
+        looks like there — and exactly how finished that path is.
+      </p>
+      <div class="hello">
+        <pre class="hello__core"><code>{coreSample}</code></pre>
+        <div class="tabs" data-tabs="platforms">
+          <div class="tabs__list" role="tablist" aria-label="Target platforms">
+            {platformTabs.map((t, i) => (
+              <button
+                class="tabs__tab"
+                role="tab"
+                id={`plat-tab-${t.id}`}
+                aria-controls={`plat-panel-${t.id}`}
+                aria-selected={i === 0 ? 'true' : 'false'}
+                tabindex={i === 0 ? 0 : -1}
+              >
+                <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"
+                  fill="none" stroke="currentColor" stroke-width="1.6"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <path d={t.icon} />
+                </svg>
+                <span>{t.label}</span>
+              </button>
+            ))}
+          </div>
+          {platformTabs.map((t, i) => (
+            <div
+              class="tabs__panel"
+              role="tabpanel"
+              id={`plat-panel-${t.id}`}
+              aria-labelledby={`plat-tab-${t.id}`}
+              hidden={i !== 0}
+            >
+              <p class="panel__build"><code>{t.build}</code></p>
+              <pre><code>{t.code}</code></pre>
+              <p class="panel__status">{t.status}</p>
             </div>
-            {i < pipeline.length - 1 && <span class="pipeline__arrow" aria-hidden="true">→</span>}
-          </>
-        ))}
+          ))}
+        </div>
       </div>
-      <p class="pipeline__proof">
-        Verified end to end, not just declared: the generated TypeScript binding is tested against
-        the actual compiled <code>wasm32-freestanding</code> binary — records, enums, error
-        classes, async <code>settle()</code>, and event delivery, all through generated code.
-      </p>
     </div>
   </section>
 
+  <!-- how it works -->
+  <section class="section">
+    <div class="container container--narrow">
+      <h2>How it works</h2>
+      <ol class="how">
+        {howItWorks.map((s) => (
+          <li>
+            <span class="how__n tabular">{s.n}</span>
+            <p>{s.text}</p>
+          </li>
+        ))}
+      </ol>
+      <p><a href="/architecture">The architecture page</a> goes deeper — including the bugs that shaped it.</p>
+    </div>
+  </section>
+
+  <!-- roadmap -->
+  <section class="section section--band">
+    <div class="container">
+      <h2>Roadmap</h2>
+      <p class="section-lede">
+        ZMP is pre-1.0. The rule in this repo: nothing gets a checkmark until a test has
+        watched it work.
+      </p>
+      <div class="status-cols">
+        <div>
+          <ul class="status-list">
+            {works.map((w) => <li class="done">{w}</li>)}
+          </ul>
+        </div>
+        <div>
+          <ul class="status-list">
+            {notYet.map((n) => <li class="todo">{n}</li>)}
+          </ul>
+        </div>
+      </div>
+      <p class="status-more"><a href="/roadmap">The full roadmap →</a> · <a href="/modules">status module by module →</a></p>
+    </div>
+  </section>
+
+  <!-- get started -->
   <section class="section">
     <div class="container">
-      <SectionHeading index="3" eyebrow="what makes it different" title="Three decisions the framework doesn't compromise on" />
-      <div class="pillars">
-        {pillars.map((p) => (
-          <article class="pillar">
-            <h3>{p.title}</h3>
-            <p>{p.body}</p>
-          </article>
-        ))}
+      <h2>Try it</h2>
+      <div class="terminal">
+        <div class="terminal__bar">
+          <span class="terminal__dot" style="background:#ff5f57"></span>
+          <span class="terminal__dot" style="background:#febc2e"></span>
+          <span class="terminal__dot" style="background:#28c840"></span>
+        </div>
+        <pre class="terminal__body"><code>{tryItLines.map((line) => (
+          <span class="line">{line.map((tok) => (
+            <span class:list={[tok.c && `tok-${tok.c}`]}>{tok.t}</span>
+          ))}</span>
+        ))}</code></pre>
       </div>
-    </div>
-  </section>
-
-  <section class="section section--status">
-    <div class="container">
-      <SectionHeading index="4" eyebrow="status, stated plainly" title="What's real today — and what isn't yet" />
-      <div class="status-grid">
-        <div class="status-row">
-          <StatusPill status="real" />
-          <span>Runtime core, platform layer, 7 of 8 zmp-std modules, genabi, the generated TS binding, npm packaging, <code>zmp init</code> (vendored or a real <code>build.zig.zon</code> dependency)</span>
-        </div>
-        <div class="status-row">
-          <StatusPill status="partial" />
-          <span>Swift/Kotlin generators (types real, method bodies stubbed) · async runtime (fully non-blocking HTTP GET on Linux/Android; kqueue/IOCP reactors still open)</span>
-        </div>
-        <div class="status-row">
-          <StatusPill status="gap" />
-          <span><code>zmp.db</code>, TLS, a kqueue/IOCP reactor, XCFramework/AAR packaging — all named on the <a href="/roadmap">roadmap</a>, none silently assumed</span>
-        </div>
-      </div>
-      <a class="link-more" href="/modules">See the full module-by-module status →</a>
-    </div>
-  </section>
-
-  <section class="section section--cta">
-    <div class="container cta">
-      <h2>Scaffold a project in one command.</h2>
-      <pre><code>zmp init my-app ./my-app       # vendors the current runtime
-zmp init my-app ./my-app --dep # or depend on it via build.zig.zon</code></pre>
-      <a class="btn btn--primary" href="/get-started">Read the full get-started guide →</a>
     </div>
   </section>
 </BaseLayout>
 
+<script>
+  // Tab groups: click + arrow keys. preventScroll so switching tabs
+  // never yanks the page to the focused button.
+  for (const group of document.querySelectorAll('[data-tabs]')) {
+    const tabs = [...group.querySelectorAll('[role="tab"]')];
+    const panels = [...group.querySelectorAll('[role="tabpanel"]')];
+    const select = (idx: number) => {
+      tabs.forEach((t, i) => {
+        t.setAttribute('aria-selected', i === idx ? 'true' : 'false');
+        (t as HTMLElement).tabIndex = i === idx ? 0 : -1;
+      });
+      panels.forEach((p, i) => ((p as HTMLElement).hidden = i !== idx));
+      (tabs[idx] as HTMLElement).focus({ preventScroll: true });
+    };
+    tabs.forEach((tab, i) => {
+      tab.addEventListener('click', () => select(i));
+      tab.addEventListener('keydown', (e) => {
+        const ke = e as KeyboardEvent;
+        if (ke.key === 'ArrowRight') select((i + 1) % tabs.length);
+        if (ke.key === 'ArrowLeft') select((i - 1 + tabs.length) % tabs.length);
+      });
+    });
+  }
+</script>
+
 <style>
   .hero {
-    position: relative;
-    padding: 5.5rem 0 4rem;
-    overflow: hidden;
+    padding: 5rem 0 4rem;
   }
-  .hero__inner { position: relative; }
-  .hero__grid {
-    position: absolute;
-    inset: -2rem -1.5rem auto -1.5rem;
-    height: 26rem;
-    background-image:
-      linear-gradient(to right, var(--line) 1px, transparent 1px),
-      linear-gradient(to bottom, var(--line) 1px, transparent 1px);
-    background-size: 48px 48px;
-    opacity: 0.35;
-    mask-image: linear-gradient(to bottom, black, transparent);
-    z-index: 0;
-  }
-  .hero h1 {
-    position: relative;
-    margin: 1rem 0 1.4rem;
-    max-width: 46rem;
-  }
-  .accent-text { color: var(--accent); }
+  .hero h1 { max-width: 46rem; margin-bottom: 1.2rem; }
   .hero__lede {
-    position: relative;
-    max-width: 36rem;
-    font-size: 1.08rem;
+    max-width: 42rem;
+    font-size: 1.1rem;
+    margin-bottom: 2rem;
   }
-  .hero__actions {
-    position: relative;
-    display: flex;
-    gap: 0.9rem;
-    margin: 2rem 0 3rem;
+  .hero__terminal {
+    max-width: 42rem;
+    font-size: 0.85rem;
   }
-  .hero__stats {
-    position: relative;
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 0.85rem;
-  }
-
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    font-family: 'JetBrains Mono', monospace;
+  .hero__note {
+    margin-top: 0.9rem;
     font-size: 0.9rem;
-    font-weight: 600;
-    padding: 0.7rem 1.2rem;
-    border-radius: var(--radius);
-    border: 1px solid transparent;
+    color: var(--text-faint);
+    max-width: 42rem;
   }
-  .btn--primary {
-    background: var(--accent);
-    color: var(--accent-ink);
-  }
-  .btn--primary:hover { background: var(--accent-bright); color: var(--accent-ink); }
-  .btn--ghost {
-    border-color: var(--line-bright);
-    color: var(--text);
-  }
-  .btn--ghost:hover { border-color: var(--accent); color: var(--accent-bright); }
 
   .section { padding: 4.5rem 0; }
-  .section--pipeline, .section--status { background: var(--surface); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .section--band {
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  .section h2 { margin-bottom: 0.9rem; }
+  .section-lede { max-width: 44rem; margin-bottom: 2.25rem; }
+  .container--narrow { max-width: 48rem; }
 
-  .split {
+  /* hello-counter layout: shared core beside the platform tabs */
+  .hello {
+    display: grid;
+    grid-template-columns: 1fr 1.1fr;
+    gap: 2rem;
+    align-items: start;
+  }
+  .hello__core { margin: 0; font-size: 0.82rem; }
+
+  .tabs__list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 1.25rem;
+  }
+  .tabs__tab {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.3rem;
+    font-family: inherit;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--text-dim);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 0.65rem 0.9rem 0.5rem;
+    cursor: pointer;
+    min-width: 5.2rem;
+  }
+  .tabs__tab:hover { border-color: var(--line-strong); color: var(--text); }
+  .tabs__tab[aria-selected='true'] {
+    border-color: var(--accent);
+    color: var(--accent-strong);
+    background: var(--accent-soft);
+  }
+
+  .tabs__panel pre { margin: 0 0 0.9rem; font-size: 0.82rem; }
+  .panel__build {
+    margin: 0 0 0.9rem;
+    font-size: 0.82rem;
+  }
+  .panel__build code { background: var(--surface-2); }
+  .panel__status {
+    font-size: 0.85rem;
+    color: var(--text-dim);
+    margin: 0;
+  }
+
+  .how {
+    list-style: none;
+    margin: 0 0 1.5rem;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1.4rem;
+  }
+  .how li {
+    display: flex;
+    gap: 1.1rem;
+    align-items: baseline;
+  }
+  .how__n {
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 700;
+    color: var(--accent-strong);
+    flex-shrink: 0;
+  }
+  .how p { margin: 0; }
+
+  .status-cols {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 2.5rem;
-    align-items: start;
-  }
-  .code-panel {
-    margin: 0;
-    font-size: 0.82rem;
-  }
-
-  .pipeline {
-    display: flex;
-    align-items: stretch;
-    gap: 0.75rem;
-    flex-wrap: wrap;
-    margin-bottom: 1.75rem;
-  }
-  .pipeline__step {
-    flex: 1;
-    min-width: 11rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-    padding: 1.1rem 1.2rem;
-    background: var(--ink);
-    border: 1px solid var(--line-bright);
-    border-radius: 6px;
-  }
-  .pipeline__index {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.72rem;
-    color: var(--accent);
-  }
-  .pipeline__label {
-    font-family: 'JetBrains Mono', monospace;
-    font-weight: 600;
-    font-size: 0.95rem;
-  }
-  .pipeline__detail { font-size: 0.82rem; color: var(--text-dim); }
-  .pipeline__arrow {
-    display: flex;
-    align-items: center;
-    color: var(--text-faint);
-    font-size: 1.2rem;
-  }
-  .pipeline__proof { max-width: 44rem; font-size: 0.92rem; }
-
-  .pillars {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 1.5rem;
-  }
-  .pillar {
-    padding: 1.5rem;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-  }
-  .pillar h3 { margin-bottom: 0.6rem; font-size: 1.05rem; }
-  .pillar p { font-size: 0.9rem; margin: 0; }
-
-  .status-grid {
-    display: flex;
-    flex-direction: column;
-    gap: 0.9rem;
     margin-bottom: 1.5rem;
   }
-  .status-row {
+  .status-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
     display: flex;
-    align-items: flex-start;
+    flex-direction: column;
     gap: 0.9rem;
+  }
+  .status-list li {
+    position: relative;
+    padding-left: 2.1rem;
     font-size: 0.92rem;
     color: var(--text-dim);
   }
-  .status-row > span:last-child { padding-top: 0.1rem; }
-  .link-more { font-family: 'JetBrains Mono', monospace; font-size: 0.85rem; }
-
-  .cta {
-    text-align: center;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 1.5rem;
+  /* round check badges: filled green circle = done (tested), hollow = planned */
+  .status-list li::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0.1em;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 50%;
+    box-sizing: border-box;
   }
-  .cta pre { text-align: left; }
+  .status-list li.done::before {
+    content: '✓';
+    display: grid;
+    place-items: center;
+    background: var(--status-real);
+    color: #ffffff;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .status-list li.todo::before {
+    border: 2px solid var(--line-strong);
+    background: var(--bg);
+  }
+  .status-more { font-size: 0.92rem; }
+
+  /* "Try it" terminal: wide, mac-style window, colored tokens */
+  .terminal {
+    max-width: 54rem;
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--code-bg);
+    box-shadow: 0 20px 44px -20px rgba(25, 25, 28, 0.35);
+  }
+  .terminal__bar {
+    display: flex;
+    gap: 0.5rem;
+    padding: 0.85rem 1.1rem;
+    background: #26262b;
+  }
+  .terminal__dot {
+    width: 0.7rem;
+    height: 0.7rem;
+    border-radius: 50%;
+    display: inline-block;
+  }
+  .terminal__body {
+    margin: 0;
+    padding: 1.6rem 1.8rem 1.9rem;
+    font-size: 1rem;
+    line-height: 1.85;
+    background: none;
+    border-radius: 0;
+  }
+  .terminal__body .line { display: block; }
+  .terminal__body .line::before {
+    content: '$ ';
+    color: var(--text-faint);
+  }
+  .tok-cmd { color: #8fd7ff; font-weight: 600; }
+  .tok-sub { color: var(--zig); }
+  .tok-path { color: #7ee8b0; }
+  .tok-op { color: #ff9d7a; font-weight: 600; }
 
   @media (max-width: 900px) {
-    .split { grid-template-columns: 1fr; }
-    .pillars { grid-template-columns: 1fr; }
-    .hero__stats { grid-template-columns: repeat(2, 1fr); }
+    .hello { grid-template-columns: 1fr; }
+    .status-cols { grid-template-columns: 1fr; }
   }
 </style>

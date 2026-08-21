@@ -6,7 +6,7 @@ interface Props {
   description?: string;
 }
 
-const { title, description = 'ZMP — a Kotlin Multiplatform-shaped framework for Zig, with comptime reflection instead of an IDL and one C ABI everywhere.' } = Astro.props;
+const { title, description = 'ZMP — build cross-platform apps from one Zig codebase, with comptime reflection instead of an IDL and one C ABI everywhere.' } = Astro.props;
 
 const nav = [
   { href: '/', label: 'Home' },
@@ -25,20 +25,17 @@ const currentPath = new URL(Astro.request.url).pathname;
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title} · ZMP</title>
     <meta name="description" content={description} />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2216%22 fill=%22%2314171c%22/><text x=%2250%22 y=%2268%22 font-family=%22monospace%22 font-size=%2258%22 font-weight=%22700%22 fill=%22%23e0a83a%22 text-anchor=%22middle%22>Z</text></svg>" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2222%22 fill=%22%236b57ff%22/><text x=%2250%22 y=%2268%22 font-family=%22monospace%22 font-size=%2258%22 font-weight=%22700%22 fill=%22%23ffffff%22 text-anchor=%22middle%22>Z</text></svg>" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   </head>
   <body>
-    <div class="skip-link">
-      <a href="#main" class="visually-hidden">Skip to content</a>
-    </div>
     <header class="site-header">
       <div class="container site-header__inner">
         <a href="/" class="brand">
           <span class="brand__mark" aria-hidden="true">Z</span>
-          <span class="brand__name">zmp</span>
+          <span class="brand__name">ZMP</span>
         </a>
         <nav aria-label="Primary">
           <ul class="site-nav">
@@ -49,7 +46,10 @@ const currentPath = new URL(Astro.request.url).pathname;
             ))}
           </ul>
         </nav>
-        <a class="header-cta" href="https://github.com/dbrrt/zig-multiplatform" rel="noopener">Source →</a>
+        <div class="header-actions">
+          <a class="header-link" href="https://github.com/dbrrt/zig-multiplatform" rel="noopener">Source</a>
+          <a class="btn btn--primary header-cta" href="/get-started">Get started</a>
+        </div>
       </div>
     </header>
     <main id="main">
@@ -58,7 +58,7 @@ const currentPath = new URL(Astro.request.url).pathname;
     <footer class="site-footer">
       <div class="container site-footer__inner">
         <div>
-          <span class="brand brand--footer"><span class="brand__mark" aria-hidden="true">Z</span><span class="brand__name">zmp</span></span>
+          <span class="brand brand--footer"><span class="brand__mark" aria-hidden="true">Z</span><span class="brand__name">ZMP</span></span>
           <p class="footer-tag">Zig Multiplatform — one core, every target, no separate IDL.</p>
         </div>
         <ul class="footer-links">
@@ -66,6 +66,7 @@ const currentPath = new URL(Astro.request.url).pathname;
           <li><a href="/modules">Modules</a></li>
           <li><a href="/roadmap">Roadmap</a></li>
           <li><a href="/get-started">Get started</a></li>
+          <li><a href="https://github.com/dbrrt/zig-multiplatform" rel="noopener">Source</a></li>
         </ul>
         <p class="footer-note">v0.1.0 · pre-1.0 · status tracked honestly, not aspirationally.</p>
       </div>
@@ -78,7 +79,7 @@ const currentPath = new URL(Astro.request.url).pathname;
     position: sticky;
     top: 0;
     z-index: 20;
-    background: rgba(20, 23, 28, 0.86);
+    background: rgba(255, 255, 255, 0.92);
     backdrop-filter: blur(10px);
     border-bottom: 1px solid var(--line);
   }
@@ -93,25 +94,26 @@ const currentPath = new URL(Astro.request.url).pathname;
     align-items: center;
     gap: 0.55rem;
     color: var(--text);
-    font-family: 'JetBrains Mono', monospace;
-    font-weight: 700;
+    font-weight: 800;
     font-size: 1.05rem;
+    letter-spacing: -0.01em;
   }
-  .brand:hover { color: var(--text); }
+  .brand:hover { color: var(--text); text-decoration: none; }
   .brand__mark {
     display: inline-grid;
     place-items: center;
-    width: 1.7rem;
-    height: 1.7rem;
+    width: 1.8rem;
+    height: 1.8rem;
     background: var(--accent);
-    color: var(--accent-ink);
-    border-radius: 4px;
+    color: #ffffff;
+    border-radius: 8px;
+    font-family: 'JetBrains Mono', monospace;
     font-size: 0.95rem;
   }
   nav { flex: 1; }
   .site-nav {
     display: flex;
-    gap: 1.75rem;
+    gap: 1.6rem;
     list-style: none;
     margin: 0;
     padding: 0;
@@ -119,31 +121,34 @@ const currentPath = new URL(Astro.request.url).pathname;
   .site-nav a {
     color: var(--text-dim);
     font-size: 0.92rem;
-    font-weight: 500;
+    font-weight: 600;
     padding: 0.3rem 0;
     border-bottom: 2px solid transparent;
   }
-  .site-nav a:hover { color: var(--text); }
+  .site-nav a:hover { color: var(--text); text-decoration: none; }
   .site-nav a[aria-current='page'] {
     color: var(--text);
     border-bottom-color: var(--accent);
   }
-  .header-cta {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.85rem;
-    color: var(--text-dim);
-    border: 1px solid var(--line-bright);
-    border-radius: var(--radius);
-    padding: 0.4rem 0.75rem;
-    white-space: nowrap;
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 1.1rem;
   }
-  .header-cta:hover {
-    color: var(--accent-bright);
-    border-color: var(--accent);
+  .header-link {
+    color: var(--text-dim);
+    font-size: 0.92rem;
+    font-weight: 600;
+  }
+  .header-link:hover { color: var(--text); text-decoration: none; }
+  .header-cta {
+    padding: 0.55rem 1.2rem;
+    font-size: 0.88rem;
   }
 
   .site-footer {
     border-top: 1px solid var(--line);
+    background: var(--surface);
     margin-top: 6rem;
     padding: 3rem 0;
   }
@@ -167,19 +172,21 @@ const currentPath = new URL(Astro.request.url).pathname;
     flex-direction: column;
     gap: 0.5rem;
   }
-  .footer-links a { color: var(--text-dim); font-size: 0.9rem; }
-  .footer-links a:hover { color: var(--accent-2); }
+  .footer-links a { color: var(--text-dim); font-size: 0.9rem; font-weight: 600; }
+  .footer-links a:hover { color: var(--accent-strong); }
   .footer-note {
     margin: 0;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 0.76rem;
+    font-size: 0.74rem;
     color: var(--text-faint);
     white-space: nowrap;
   }
 
-  @media (max-width: 720px) {
-    .site-nav { gap: 1.1rem; flex-wrap: wrap; }
+  @media (max-width: 800px) {
+    .site-nav { gap: 1rem; flex-wrap: wrap; }
+    .header-link { display: none; }
     .header-cta { display: none; }
     .site-footer__inner { grid-template-columns: 1fr; gap: 1.5rem; }
+    .footer-note { white-space: normal; }
   }
 </style>

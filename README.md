@@ -1141,10 +1141,13 @@ build.zig                wires it all: `test` (includes conformance) / `matrix` 
 build.zig.zon            makes this repo a real, fetchable Zig package (name .zmp, a real semver,
                          a real fingerprint) — Phase 2's first step; see the `zmp init --dep` bullet
 VERSIONING.md            the real semver compatibility contract for that version — see its own bullet
-site/                    Astro presentation site (dark, schematic design) for the framework —
+site/                    Astro presentation site, styled and worded after
+                         kotlinlang.org/multiplatform (light theme, plain-language landing,
+                         tabbed adoption/platform sections, honest FAQ) —
                          index/architecture/modules/roadmap/get-started, `just site-dev` /
                          `just site-build`; every concrete claim on it (test counts, module
                          status, platform matrix) is checked against this repo, not aspirational
+                         (including the FAQ's own "Is it production-ready? Not yet.")
 ```
 
 Adding a platform is mechanical: one new file in `runtime/platform/`
