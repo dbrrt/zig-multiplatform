@@ -26,62 +26,60 @@ const commands = [
   { cmd: 'zmp matrix', body: 'Cross-compile every platform target in the build matrix (native, iOS, Android, wasm, Windows).' },
   { cmd: 'zmp bindings --check', body: 'Regenerate bindings into a temp dir and diff against committed output — catches drift.' },
   { cmd: 'zmp ci', body: 'The full fail-fast verification sweep — everything above, plus the init round-trip.' },
-  { cmd: 'zmp bench', body: 'The ReleaseFast benchmark harness: handle table, EventLoop, and both HTTP clients over real loopback. Measured numbers, never CI-gated.' },
-  { cmd: 'zmp demo', body: 'Build wasm, generate TS bindings, and run the generated binding\'s own test against the real compiled binary.' },
+  { cmd: 'zmp bench', body: 'The ReleaseFast benchmark harness: handle table, EventLoop, both HTTP clients over real loopback. Measured numbers, never CI-gated.' },
+  { cmd: 'zmp demo', body: "Build wasm, generate TS bindings, run the generated binding's own test against the real compiled binary." },
 ];
 
 const walkthroughSteps = [
-  {
-    title: '1. Add a method to your domain',
-    body: "Add a pub fn to the exported struct in core/api.zig — same file, same struct, nothing else to touch. If it takes only value types and returns a closed error set, it's already reflectable.",
-  },
-  {
-    title: '2. Regenerate',
-    body: 'Run zmp gen ts (or your target). genabi re-walks the type via @typeInfo, recomputes the wire manifest, and re-emits the binding — no manifest to hand-edit.',
-  },
-  {
-    title: '3. Rebuild and re-run',
-    body: 'zig build test recompiles the core and picks up the new export. The regenerated binding\'s own test exercises it against the real compiled library, not a mock.',
-  },
-  {
-    title: '4. Let the ABI hash catch drift',
-    body: 'If you forget step 2 after changing the API, zmp_abi_hash() no longer matches the binding\'s baked-in value — the mismatch is a named, loud error at load time, not a wrong offset three calls later.',
-  },
+  { n: '01', title: 'Add a method to your domain', body: "Add a pub fn to the exported struct in core/api.zig — same file, same struct, nothing else to touch. If it takes only value types and returns a closed error set, it's already reflectable." },
+  { n: '02', title: 'Regenerate', body: 'Run zmp gen ts (or your target). genabi re-walks the type via @typeInfo, recomputes the wire manifest, re-emits the binding — no manifest to hand-edit.' },
+  { n: '03', title: 'Rebuild and re-run', body: "zig build test recompiles the core and picks up the new export. The regenerated binding's own test exercises it against the real compiled library, not a mock." },
+  { n: '04', title: 'Let the ABI hash catch drift', body: 'Forget step 02 after changing the API and zmp_abi_hash() no longer matches the binding\'s baked-in value — a named, loud error at load time, not a wrong offset three calls later.' },
 ];
 ---
 <BaseLayout title="Get started" description="zmp init, the command reference, and how to extend a ZMP domain end to end.">
   <section class="page-hero">
     <div class="container">
-      <span class="eyebrow">from zero to a running core</span>
-      <h1>Scaffold a project, then extend the domain.</h1>
+      <div class="page-hero__meta label">Get started / from zero to a running core</div>
+      <h1>Scaffold a project.<br />Then extend the domain.</h1>
       <p class="page-hero__lede">
-        Two ways to start, one command to verify everything, and a four-step loop for adding to
-        the domain once you're in.
+        Two ways to start. One command to verify everything. A four-step loop for adding to the
+        domain once you're in.
       </p>
     </div>
   </section>
 
+  <hr class="rule" />
+
   <section class="section">
     <div class="container">
-      <SectionHeading index="1" eyebrow="two ways to start" title="Vendor the runtime, or depend on it" />
+      <SectionHeading index="§01" eyebrow="two ways to start" title="Vendor the runtime, or depend on it" />
       <div class="split">
         <div class="init-card">
-          <h3>Vendored</h3>
+          <div class="init-card__head">
+            <h3>Vendored</h3>
+            <span class="label">default</span>
+          </div>
           <p>Copies the current runtime and zmp-std into your new project. You own the copy — upgrades are a manual re-vendor, but there's zero external fetch at build time.</p>
           <pre><code>{vendorCmd}</code></pre>
         </div>
         <div class="init-card">
-          <h3>Dependency <span class="tag">--dep</span></h3>
-          <p>Adds ZMP as a real build.zig.zon dependency, resolved by its published fingerprint. Upgrades are a version bump; the runtime and zmp-std modules are published via b.addModule so consumers get real module imports, not a copy-paste.</p>
+          <div class="init-card__head">
+            <h3>Dependency</h3>
+            <span class="label label--accent">--dep</span>
+          </div>
+          <p>Adds ZMP as a real build.zig.zon dependency, resolved by its published fingerprint. Upgrades are a version bump; runtime and zmp-std ship via b.addModule, so consumers get real module imports, not a copy-paste.</p>
           <pre><code>{depCmd}</code></pre>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="section section--alt">
+  <hr class="rule" />
+
+  <section class="section section--paper">
     <div class="container">
-      <SectionHeading index="2" eyebrow="command reference" title="zmp and just, side by side" />
+      <SectionHeading index="§02" eyebrow="command reference" title="zmp and just, side by side" />
       <div class="table-wrap">
         <table>
           <thead><tr><th>command</th><th>what it does</th></tr></thead>
@@ -93,26 +91,31 @@ const walkthroughSteps = [
         </table>
       </div>
       <div class="two-cmds">
-        <div>
-          <span class="eyebrow">the full sweep</span>
+        <div class="two-cmds__item">
+          <span class="label">the full sweep</span>
           <pre><code>{ciCmd}</code></pre>
         </div>
-        <div>
-          <span class="eyebrow">the fast demo path</span>
+        <div class="two-cmds__item">
+          <span class="label">the fast demo path</span>
           <pre><code>{demoCmd}</code></pre>
         </div>
       </div>
     </div>
   </section>
 
+  <hr class="rule" />
+
   <section class="section">
     <div class="container">
-      <SectionHeading index="3" eyebrow="extending the domain" title="The loop, end to end" />
+      <SectionHeading index="§03" eyebrow="extending the domain" title="The loop, end to end" />
       <div class="steps">
         {walkthroughSteps.map((s) => (
           <div class="step">
-            <h3>{s.title}</h3>
-            <p>{s.body}</p>
+            <span class="step__n tabular">{s.n}</span>
+            <div>
+              <h3>{s.title}</h3>
+              <p>{s.body}</p>
+            </div>
           </div>
         ))}
       </div>
@@ -121,81 +124,77 @@ const walkthroughSteps = [
 </BaseLayout>
 
 <style>
-  .page-hero { padding: 4.5rem 0 3rem; }
-  .page-hero h1 { margin: 1rem 0 1rem; max-width: 42rem; }
-  .page-hero__lede { max-width: 34rem; }
+  .page-hero {
+    position: relative;
+    padding: 5rem 0 4rem;
+    background:
+      radial-gradient(120% 90% at 88% 12%, rgba(247, 164, 29, 0.10), transparent 55%),
+      radial-gradient(140% 110% at 0% 0%, var(--paper) 0%, transparent 42%),
+      linear-gradient(180deg, #ffffff 0%, #fafaf8 100%);
+  }
+  .page-hero::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(60% 50% at 92% 18%, rgba(247, 164, 29, 0.06), transparent 70%);
+    mix-blend-mode: multiply;
+  }
+  .page-hero .container { position: relative; z-index: 1; }
+  .page-hero__meta { margin-bottom: 2rem; }
+  .page-hero h1 { margin-bottom: 1.5rem; }
+  .page-hero__lede { max-width: 40ch; font-size: 1.1rem; color: var(--text); }
 
-  .section { padding: 4rem 0; }
-  .section--alt { background: var(--surface); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .section { padding: 5rem 0; }
+  .section--paper { background: var(--paper); }
 
-  .split {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 1.5rem;
-  }
-  .init-card {
-    padding: 1.5rem;
-    border: 1px solid var(--line-strong);
-    border-radius: 6px;
-  }
-  .init-card h3 { margin-bottom: 0.6rem; font-size: 1.05rem; display: flex; align-items: center; gap: 0.6rem; }
-  .init-card p { font-size: 0.9rem; margin-bottom: 1rem; }
-  .init-card pre { margin: 0; font-size: 0.8rem; }
-  .tag {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.68rem;
-    color: var(--accent-strong);
-    background: var(--accent-soft);
-    padding: 0.15em 0.5em;
-    border-radius: 4px;
-  }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: var(--rule-thin) solid var(--ink); }
+  .init-card { padding: 1.75rem 1.5rem; border-right: var(--rule-thin) solid var(--ink); display: flex; flex-direction: column; gap: 0.75rem; }
+  .init-card:last-child { border-right: none; }
+  .init-card__head { display: flex; align-items: baseline; gap: 0.75rem; }
+  .init-card h3 { font-size: 1.1rem; }
+  .init-card p { font-size: 0.9rem; margin: 0; }
+  .init-card pre { margin: 0; font-size: 0.78rem; }
 
   .table-wrap { overflow-x: auto; margin-bottom: 2.5rem; }
   table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
   th {
     text-align: left;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.72rem;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--text-faint);
-    padding: 0.6rem 1rem;
-    border-bottom: 1px solid var(--line-strong);
-    white-space: nowrap;
+    font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+    font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.1em;
+    color: var(--ink);
+    padding: 0.75rem 1rem;
+    border-top: var(--rule) solid var(--ink);
+    border-bottom: var(--rule-thin) solid var(--ink);
+    white-space: nowrap; font-weight: 700;
   }
-  td {
-    padding: 0.7rem 1rem;
-    border-bottom: 1px solid var(--line);
-    vertical-align: top;
-    color: var(--text-dim);
-  }
-  td:first-child { color: var(--text); white-space: nowrap; }
-  tr:last-child td { border-bottom: none; }
+  td { padding: 0.85rem 1rem; border-bottom: var(--rule-thin) solid var(--line); vertical-align: top; color: var(--text-dim); }
+  td:first-child { color: var(--ink); white-space: nowrap; }
+  tr:last-child td { border-bottom: var(--rule) solid var(--ink); }
 
-  .two-cmds {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 1.5rem;
-  }
-  .two-cmds pre { margin-top: 0.6rem; font-size: 0.78rem; }
+  .two-cmds { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+  .two-cmds__item { display: flex; flex-direction: column; gap: 0.6rem; }
+  .two-cmds pre { margin: 0; font-size: 0.76rem; }
 
-  .steps {
-    display: flex;
-    flex-direction: column;
-    gap: 1.5rem;
-    max-width: 42rem;
-  }
+  .steps { display: grid; gap: 0; max-width: 50rem; }
   .step {
-    padding: 1.25rem 1.5rem;
-    border-left: 2px solid var(--accent);
-    background: var(--surface);
-    border-radius: 0 6px 6px 0;
+    display: grid; grid-template-columns: 3.5rem 1fr; gap: 1.5rem;
+    padding: 1.5rem 0; border-top: var(--rule-thin) solid var(--line);
+    align-items: baseline;
   }
-  .step h3 { font-size: 0.98rem; margin-bottom: 0.4rem; }
-  .step p { margin: 0; font-size: 0.9rem; }
+  .step:first-child { border-top: var(--rule-thin) solid var(--ink); }
+  .step:last-child { border-bottom: var(--rule-thin) solid var(--ink); }
+  .step__n {
+    font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+    font-size: 1.3rem; font-weight: 700; color: var(--accent-ink);
+  }
+  .step h3 { font-size: 1.02rem; margin-bottom: 0.4rem; }
+  .step p { margin: 0; font-size: 0.92rem; }
 
   @media (max-width: 900px) {
     .split { grid-template-columns: 1fr; }
+    .init-card { border-right: none; border-bottom: var(--rule-thin) solid var(--ink); }
+    .init-card:last-child { border-bottom: none; }
     .two-cmds { grid-template-columns: 1fr; }
   }
 </style>

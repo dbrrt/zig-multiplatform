@@ -4,8 +4,8 @@ import SectionHeading from '../components/SectionHeading.astro';
 import StatusPill from '../components/StatusPill.astro';
 
 const modules = [
-  { name: 'crypto', status: 'real', note: 'CSPRNG, SHA-256, HMAC — no external deps; own implementation, tested against known vectors.' },
-  { name: 'http', status: 'partial', note: 'get() real (blocking by design); getAsync() fully non-blocking across connect, send, and read — the EINPROGRESS/SO_ERROR dance included. Content-Length and chunked transfer-encoding both honored (early completion, truncation detection, framing decoded). Partial because it is plaintext-only (no TLS) and getAsync is Linux/Android-only (needs the epoll reactor).' },
+  { name: 'crypto', status: 'real', note: 'CSPRNG, SHA-256, HMAC. No external deps; own implementation, tested against known vectors.' },
+  { name: 'http', status: 'partial', note: 'get() real (blocking by design); getAsync() fully non-blocking across connect, send, read — the EINPROGRESS/SO_ERROR dance included. Content-Length and chunked transfer-encoding both honored. Partial: plaintext-only (no TLS), and getAsync is Linux/Android-only (needs the epoll reactor).' },
   { name: 'log', status: 'real', note: 'Structured leveled logging, platform-appropriate sink.' },
   { name: 'serde', status: 'real', note: 'JSON encode/decode over the same reflection genabi uses for the wire manifest.' },
   { name: 'std', status: 'real', note: 'Shared entry module — re-exports the rest, no independent logic of its own.' },
@@ -14,7 +14,7 @@ const modules = [
   { name: 'time', status: 'real', note: 'Monotonic clock + sleep, real syscalls per platform, no libc dependency where a raw syscall exists.' },
 ];
 
-const platforms = ['Linux', 'Android', 'Apple', 'Windows', 'wasm (web)', 'WASI'];
+const platforms = ['Linux', 'Android', 'Apple', 'Windows', 'wasm', 'WASI'];
 const capabilities = [
   { name: 'Monotonic clock', row: ['real', 'real', 'real', 'real', 'real', 'real'] },
   { name: 'File I/O', row: ['real', 'real', 'real', 'gap', 'gap', 'real'] },
@@ -26,25 +26,27 @@ const capabilities = [
 ];
 
 const legend = [
-  { status: 'real', text: 'a real syscall or libc call, exercised by a test' },
-  { status: 'gap', text: 'NotImplementedOnThisPlatform — named honestly, not silently stubbed' },
+  { status: 'real', text: 'A real syscall or libc call, exercised by a test.' },
+  { status: 'gap', text: 'NotImplementedOnThisPlatform — named, not silently stubbed.' },
 ];
 ---
-<BaseLayout title="Modules" description="Module-by-module status for zmp-std and the platform capability matrix — stated plainly.">
+<BaseLayout title="Modules" description="Module-by-module status for zmp-std and the platform capability matrix.">
   <section class="page-hero">
     <div class="container">
-      <span class="eyebrow">what's actually finished</span>
-      <h1>Every module and every platform, checked — not assumed.</h1>
+      <div class="page-hero__meta label">Modules / what's actually finished</div>
+      <h1>Every module.<br />Every platform.<br />Checked — not assumed.</h1>
       <p class="page-hero__lede">
-        A capability is only marked real once something calls the actual syscall and a test
+        A capability is marked real only once something calls the actual syscall and a test
         watches it succeed. Everything else says so.
       </p>
     </div>
   </section>
 
+  <hr class="rule" />
+
   <section class="section">
     <div class="container">
-      <SectionHeading index="1" eyebrow="zmp-std" title="8 modules under zmp-std/" />
+      <SectionHeading index="§01" eyebrow="zmp-std" title="8 modules under zmp-std/" />
       <div class="table-wrap">
         <table>
           <thead>
@@ -64,9 +66,11 @@ const legend = [
     </div>
   </section>
 
-  <section class="section section--alt">
+  <hr class="rule" />
+
+  <section class="section section--paper">
     <div class="container">
-      <SectionHeading index="2" eyebrow="the platform layer" title="Capability matrix, per platform family" />
+      <SectionHeading index="§02" eyebrow="the platform layer" title="Capability matrix, per platform family" />
       <div class="table-wrap">
         <table class="matrix">
           <thead>
@@ -94,15 +98,17 @@ const legend = [
       </ul>
       <p class="matrix__note">
         Apple/Windows/wasm sockets and a kqueue/IOCP reactor are the honest gap — the
-        <code>Reactor</code>/<code>ReactorPump</code>/<code>getAsync</code> async stack today only
-        runs where epoll is real: Linux and Android.
+        <code>Reactor</code> / <code>ReactorPump</code> / <code>getAsync</code> async stack today
+        only runs where epoll is real: Linux and Android.
       </p>
     </div>
   </section>
 
+  <hr class="rule" />
+
   <section class="section">
     <div class="container">
-      <SectionHeading index="3" eyebrow="bindings" title="Generated bindings, by target language" />
+      <SectionHeading index="§03" eyebrow="bindings" title="Generated bindings, by target language" />
       <div class="table-wrap">
         <table>
           <thead>
@@ -132,51 +138,60 @@ const legend = [
 </BaseLayout>
 
 <style>
-  .page-hero { padding: 4.5rem 0 3rem; }
-  .page-hero h1 { margin: 1rem 0 1rem; max-width: 42rem; }
-  .page-hero__lede { max-width: 34rem; }
+  .page-hero {
+    position: relative;
+    padding: 5rem 0 4rem;
+    background:
+      radial-gradient(120% 90% at 88% 12%, rgba(247, 164, 29, 0.10), transparent 55%),
+      radial-gradient(140% 110% at 0% 0%, var(--paper) 0%, transparent 42%),
+      linear-gradient(180deg, #ffffff 0%, #fafaf8 100%);
+  }
+  .page-hero::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(60% 50% at 92% 18%, rgba(247, 164, 29, 0.06), transparent 70%);
+    mix-blend-mode: multiply;
+  }
+  .page-hero .container { position: relative; z-index: 1; }
+  .page-hero__meta { margin-bottom: 2rem; }
+  .page-hero h1 { margin-bottom: 1.5rem; }
+  .page-hero__lede { max-width: 38ch; font-size: 1.1rem; color: var(--text); }
 
-  .section { padding: 4rem 0; }
-  .section--alt { background: var(--surface); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .section { padding: 5rem 0; }
+  .section--paper { background: var(--paper); }
 
   .table-wrap { overflow-x: auto; }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.9rem;
-  }
+  table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+  /* Swiss table: horizontal rules only, no vertical lines */
   th {
     text-align: left;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.72rem;
+    font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+    font-size: 0.68rem;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--text-faint);
-    padding: 0.6rem 1rem;
-    border-bottom: 1px solid var(--line-strong);
+    letter-spacing: 0.1em;
+    color: var(--ink);
+    padding: 0.75rem 1rem;
+    border-top: var(--rule) solid var(--ink);
+    border-bottom: var(--rule-thin) solid var(--ink);
     white-space: nowrap;
+    font-weight: 700;
   }
   td {
-    padding: 0.75rem 1rem;
-    border-bottom: 1px solid var(--line);
+    padding: 0.85rem 1rem;
+    border-bottom: var(--rule-thin) solid var(--line);
     vertical-align: top;
     color: var(--text-dim);
   }
-  td:first-child { color: var(--text); }
-  tr:last-child td { border-bottom: none; }
+  td:first-child { color: var(--ink); }
+  tr:last-child td { border-bottom: var(--rule) solid var(--ink); }
 
   .matrix th:not(:first-child), .matrix .matrix__cell { text-align: center; }
-  .matrix td:first-child { white-space: nowrap; }
+  .matrix td:first-child { white-space: nowrap; color: var(--ink); }
 
-  .legend {
-    list-style: none;
-    display: flex;
-    gap: 1.75rem;
-    margin: 1.5rem 0 0;
-    padding: 0;
-    flex-wrap: wrap;
-  }
-  .legend li { display: flex; align-items: center; gap: 0.55rem; font-size: 0.85rem; color: var(--text-dim); }
+  .legend { list-style: none; display: flex; gap: 2rem; margin: 1.75rem 0 0; padding: 0; flex-wrap: wrap; }
+  .legend li { display: flex; align-items: center; gap: 0.6rem; font-size: 0.86rem; color: var(--text-dim); }
 
-  .matrix__note { max-width: 44rem; margin-top: 1.5rem; font-size: 0.88rem; }
+  .matrix__note { max-width: 46rem; margin-top: 1.75rem; font-size: 0.9rem; }
 </style>

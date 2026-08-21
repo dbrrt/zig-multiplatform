@@ -1,180 +1,171 @@
-/* ZMP site — light, confident, kotlinlang.org/multiplatform-inspired.
-   A deliberate single-theme design: every color painted explicitly. */
+/* ZMP — Swiss grid system.
+   Black on white. One accent (Zig orange). Neo-grotesk sans + mono for metadata.
+   Thick rules carry the structure; type carries the weight. No decoration. */
 
 :root {
-  /* ground */
+  /* ground — pure */
   --bg: #ffffff;
-  --surface: #f4f4f7;
-  --surface-2: #ececf1;
-  --line: #dcdce4;
-  --line-strong: #c6c6d2;
+  --paper: #f2f2f0;      /* band fill */
+  --ink: #0a0a0a;       /* primary text + rules */
+  --ink-2: #1a1a1a;
+  --line: #d4d4d2;
+  --line-2: #e8e8e6;
 
-  /* text */
-  --text: #19191c;
-  --text-dim: #55555e;
-  --text-faint: #85858f;
+  --text: var(--ink);
+  --text-dim: #4a4a48;
+  --text-faint: #8a8a86;
 
-  /* brand: JetBrains-family violet meeting Zig orange */
-  --accent: #6b57ff;
-  --accent-strong: #5540e0;
-  --accent-soft: #efecff;
-  --zig: #f7a41d;
-  --grad: linear-gradient(90deg, #6b57ff 0%, #b247e5 55%, #f7a41d 100%);
-  --grad-soft: linear-gradient(90deg, #f2efff 0%, #fdf3e2 100%);
+  /* one chromatic accent */
+  --accent: #f7a41d;    /* Zig orange */
+  --accent-ink: #b25a00;
 
-  /* semantic status */
-  --status-real: #14835b;
-  --status-real-soft: #e2f4ec;
-  --status-partial: #a56a00;
-  --status-partial-soft: #fdf1da;
-  --status-gap: #c73a3a;
-  --status-gap-soft: #fdeaea;
+  /* semantic status — muted, encoded as square + label */
+  --status-real: #0a0a0a;
+  --status-partial: var(--accent);
+  --status-gap: #c4c4c0;
 
-  /* code: dark panels on the light page, KMP-style */
-  --code-bg: #19191c;
-  --code-text: #e8e8ef;
-  --code-dim: #9d9daa;
+  /* code — true black panel */
+  --code-bg: #0a0a0a;
+  --code-text: #f0f0ee;
+  --code-dim: #8a8a86;
 
-  --radius: 12px;
-  --radius-pill: 999px;
-  --max-width: 74rem;
+  --grid: 12;
+  --gutter: 1.5rem;
+  --max-width: 80rem;
+  --rule: 2px;
+  --rule-thin: 1px;
 
   color-scheme: light;
 }
 
-* {
-  box-sizing: border-box;
-  margin: 0;
-}
+* { box-sizing: border-box; margin: 0; }
 
-html {
-  scroll-behavior: smooth;
-}
+html { scroll-behavior: smooth; }
 
 body {
   background: var(--bg);
   color: var(--text);
-  font-family: 'Manrope', -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Helvetica Neue', Helvetica, Arial, 'Inter', sans-serif;
   font-size: 1rem;
-  line-height: 1.6;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: 'kern', 'liga', 'cv01';
 }
 
+/* Swiss type: tight, big, left-aligned. */
 h1, h2, h3, h4 {
-  font-family: 'Manrope', -apple-system, 'Segoe UI', Roboto, sans-serif;
-  font-weight: 800;
-  line-height: 1.12;
-  letter-spacing: -0.02em;
-  color: var(--text);
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: -0.03em;
+  color: var(--ink);
   text-wrap: balance;
 }
-
-h1 { font-size: clamp(2.4rem, 5.5vw, 4rem); }
-h2 { font-size: clamp(1.7rem, 3.4vw, 2.5rem); }
-h3 { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.01em; }
+h1 { font-size: clamp(2.8rem, 9vw, 6.5rem); letter-spacing: -0.04em; line-height: 0.92; }
+h2 { font-size: clamp(1.8rem, 4.5vw, 3.2rem); letter-spacing: -0.035em; line-height: 0.95; }
+h3 { font-size: 1.05rem; font-weight: 700; letter-spacing: -0.01em; line-height: 1.2; }
 
 p {
   color: var(--text-dim);
-  max-width: 65ch;
+  max-width: 62ch;
+  line-height: 1.6;
 }
 
 a {
-  color: var(--accent-strong);
-  text-decoration: none;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--accent);
 }
-a:hover { text-decoration: underline; }
+a:hover { text-decoration-thickness: 2px; }
 
 code {
-  font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
-  font-size: 0.88em;
-  background: var(--surface-2);
-  padding: 0.12em 0.4em;
-  border-radius: 6px;
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 0.84em;
+  background: var(--paper);
+  padding: 0.08em 0.32em;
+  border-radius: 0;
 }
 
 pre {
   background: var(--code-bg);
   color: var(--code-text);
-  border-radius: var(--radius);
-  padding: 1.25rem 1.5rem;
+  border-radius: 0;
+  padding: 1.4rem 1.5rem;
   overflow-x: auto;
-  line-height: 1.65;
-}
-pre code {
-  background: none;
-  padding: 0;
-  color: inherit;
+  line-height: 1.55;
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
   font-size: 0.85rem;
 }
+pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
 
+/* the grid */
 .container {
   max-width: var(--max-width);
   margin: 0 auto;
-  padding: 0 1.5rem;
+  padding: 0 2rem;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(var(--grid), 1fr);
+  gap: var(--gutter);
 }
 
-/* uppercase micro-label above headings */
-.eyebrow {
-  display: inline-block;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.12em;
+/* metadata label — mono, uppercase, tracked. The Swiss workhorse. */
+.label {
+  font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--accent-strong);
+  color: var(--text-faint);
 }
+.label--ink { color: var(--ink); }
+.label--accent { color: var(--accent-ink); }
 
-/* gradient-emphasized text, the brand gesture */
-.grad-text {
-  background: var(--grad);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
+/* rules */
+.rule { border: 0; border-top: var(--rule) solid var(--ink); margin: 0; }
+.rule--thin { border-top: var(--rule-thin) solid var(--ink); }
+.rule--line { border-top: var(--rule-thin) solid var(--line); }
 
-/* pill buttons */
+/* buttons — sharp rectangles, invert on hover */
 .btn {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
   font-family: inherit;
-  font-size: 0.95rem;
+  font-size: 0.85rem;
   font-weight: 700;
-  padding: 0.8rem 1.7rem;
-  border-radius: var(--radius-pill);
-  border: 2px solid transparent;
+  letter-spacing: 0.02em;
+  padding: 0.7rem 1.2rem;
+  border: var(--rule-thin) solid var(--ink);
+  background: var(--ink);
+  color: var(--bg);
   cursor: pointer;
   text-decoration: none;
+  border-radius: 0;
+  transition: background 0.12s, color 0.12s;
 }
-.btn:hover { text-decoration: none; }
-.btn--primary {
-  background: var(--accent);
-  color: #ffffff;
-}
-.btn--primary:hover { background: var(--accent-strong); color: #ffffff; }
+.btn:hover { background: var(--accent); color: var(--ink); border-color: var(--accent); text-decoration: none; }
 .btn--ghost {
-  border-color: var(--line-strong);
-  color: var(--text);
-  background: var(--bg);
+  background: transparent;
+  color: var(--ink);
 }
-.btn--ghost:hover { border-color: var(--accent); color: var(--accent-strong); }
+.btn--ghost:hover { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 
 .tabular { font-variant-numeric: tabular-nums; }
 
-::selection {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-}
-
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
+::selection { background: var(--accent); color: var(--ink); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+@media (max-width: 800px) {
+  .container { padding: 0 1.25rem; }
+  .grid { grid-template-columns: 1fr; gap: 1.25rem; }
+  .grid > * { grid-column: span 1 !important; }
 }

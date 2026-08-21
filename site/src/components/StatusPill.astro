@@ -3,33 +3,36 @@ interface Props {
   status: 'real' | 'partial' | 'gap';
 }
 const { status } = Astro.props;
-const label = { real: 'Real', partial: 'Partial', gap: 'Roadmap' }[status];
+const label = { real: 'Real', partial: 'Partial', gap: 'Gap' }[status];
 ---
-<span class={`status-pill status-pill--${status}`}>{label}</span>
+
+<span class={`status status--${status}`}>
+  <span class="status__sq" aria-hidden="true"></span>
+  <span class="status__label">{label}</span>
+</span>
 
 <style>
-  .status-pill {
+  .status {
     display: inline-flex;
     align-items: center;
-    font-family: 'JetBrains Mono', monospace;
+    gap: 0.45rem;
+    font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
     font-size: 0.68rem;
     font-weight: 600;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
-    padding: 0.2em 0.6em;
-    border-radius: 99px;
     white-space: nowrap;
+    color: var(--ink);
   }
-  .status-pill--real {
-    background: var(--status-real-soft);
-    color: var(--status-real);
+  .status__sq {
+    width: 0.7rem;
+    height: 0.7rem;
+    flex-shrink: 0;
+    box-sizing: border-box;
   }
-  .status-pill--partial {
-    background: var(--status-partial-soft);
-    color: var(--status-partial);
-  }
-  .status-pill--gap {
-    background: var(--status-gap-soft);
-    color: var(--status-gap);
-  }
+  /* real: solid black · partial: solid orange · gap: outlined */
+  .status--real .status__sq { background: var(--status-real); }
+  .status--partial .status__sq { background: var(--status-partial); }
+  .status--gap .status__sq { border: 1.5px solid var(--status-gap); background: transparent; }
+  .status--gap .status__label { color: var(--text-faint); }
 </style>

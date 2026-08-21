@@ -12,7 +12,7 @@ const layers = [
   {
     title: 'runtime/core/',
     sub: 'platform-independent',
-    body: 'Handle + HandleTable (generation-checked, refcounted), Callback, Future, EventLoop, Guard. Compiles identically for every target in the build matrix — nothing here may import platform/*.',
+    body: 'Handle + HandleTable (generation-checked, refcounted), Callback, Future, EventLoop, Guard. Compiles identically for every target in the build matrix. Nothing here may import platform/*.',
   },
   {
     title: 'runtime/platform/',
@@ -20,8 +20,8 @@ const layers = [
     body: 'apple.zig, android.zig, linux.zig, windows.zig, wasm.zig, other.zig — behind a comptime dispatcher. A Capabilities struct declares what is real per target; a comptime block rejects a platform file that forgets a required declaration.',
   },
   {
-    title: 'runtime/reactor_pump.zig',
-    sub: 'cross-platform glue, deliberately neither of the above',
+    title: 'reactor_pump.zig',
+    sub: 'cross-platform glue',
     body: 'Bridges the platform Reactor (epoll on Linux/Android) into EventLoop via a real background thread that posts — never calls directly — so reactor-driven completion goes through the same queue-drain point every other posted task does.',
   },
 ];
@@ -29,30 +29,32 @@ const layers = [
 const abiSteps = [
   'A pub struct with any method is an object: identity, a generation-checked Handle, refcounted by the host GC hook.',
   'A pub struct with only fields is a record: copied by value across the boundary, offsets computed from the matching extern struct in wire.zig.',
-  'Zig error sets are structural — an inferred error set gets a compiler-generated name, so every exported method returns a named one, kept exhaustive on every generated binding.',
+  'Zig error sets are structural — an inferred set gets a compiler-generated name, so every exported method returns a named one, kept exhaustive on every generated binding.',
   'Allocator, *EventLoop, ?Guard parameters are excluded from the manifest — runtime plumbing the framework supplies, never something a generated binding has to pass.',
 ];
 ---
-<BaseLayout title="Architecture" description="How ZMP's comptime reflection, C ABI, and platform layer actually fit together.">
+<BaseLayout title="Architecture" description="How ZMP's comptime reflection, C ABI, and platform layer fit together.">
   <section class="page-hero">
     <div class="container">
-      <span class="eyebrow">how it fits together</span>
-      <h1>The framework is three small, honest layers.</h1>
+      <div class="page-hero__meta label">Architecture / how it fits together</div>
+      <h1>Three small,<br />honest layers.</h1>
       <p class="page-hero__lede">
-        No layer pretends to be more finished than it is — a capability flag and a real
-        primitive, or an explicit gap, for everything the framework touches.
+        No layer pretends to be more finished than it is. A capability flag and a real primitive,
+        or an explicit gap, for everything the framework touches.
       </p>
     </div>
   </section>
 
+  <hr class="rule" />
+
   <section class="section">
     <div class="container">
-      <SectionHeading index="1" eyebrow="the runtime" title="Three files, three jobs, one comptime contract" />
+      <SectionHeading index="§01" eyebrow="the runtime" title="Three files, three jobs, one comptime contract" />
       <div class="layers">
         {layers.map((l) => (
           <article class="layer">
-            <span class="layer__sub eyebrow">{l.sub}</span>
-            <h3>{l.title}</h3>
+            <span class="label">{l.sub}</span>
+            <h3 class="layer__title">{l.title}</h3>
             <p>{l.body}</p>
           </article>
         ))}
@@ -60,20 +62,29 @@ const abiSteps = [
     </div>
   </section>
 
-  <section class="section section--alt">
+  <hr class="rule" />
+
+  <section class="section section--paper">
     <div class="container">
-      <SectionHeading index="2" eyebrow="the object model" title="Classification is structural, not annotated" />
+      <SectionHeading index="§02" eyebrow="the object model" title="Classification is structural, not annotated" />
       <ol class="abi-steps">
-        {abiSteps.map((s) => <li>{s}</li>)}
+        {abiSteps.map((s, i) => (
+          <li>
+            <span class="abi-steps__n tabular">{String(i + 1).padStart(2, '0')}</span>
+            <span>{s}</span>
+          </li>
+        ))}
       </ol>
     </div>
   </section>
 
+  <hr class="rule" />
+
   <section class="section">
     <div class="container">
-      <SectionHeading index="3" eyebrow="staying honest across a rebuild" title="A structural fingerprint, computed the same way twice" />
+      <SectionHeading index="§03" eyebrow="staying honest across a rebuild" title="A structural fingerprint, computed the same way twice" />
       <div class="split">
-        <div>
+        <div class="split__text">
           <p>
             <code>zmp_abi_hash()</code> is a comptime structural fingerprint of an API surface —
             computed by the exact same function inside <code>genabi</code> (which writes it into
@@ -83,12 +94,12 @@ const abiSteps = [
             wrong field offset three calls later.
           </p>
           <p>
-            Getting this right took three real bugs, each caught only by building the actual
-            library and calling the actual export — not by inspection: hashing a declaration's own
-            name instead of recursing into it; an anonymous struct's <code>@typeName</code>
-            embedding a compiler-internal counter that differs across two separate compilations;
-            and a self-referential <code>*Self</code> parameter causing runaway monomorphization.
-            All three are documented, with the exact repro, in the function's own source comment.
+            Getting this right took three real bugs, each caught only by building the actual library
+            and calling the actual export — not by inspection: hashing a declaration's own name
+            instead of recursing into it; an anonymous struct's <code>@typeName</code> embedding a
+            compiler-internal counter that differs across two separate compilations; and a
+            self-referential <code>*Self</code> parameter causing runaway monomorphization. All
+            three are documented, with the exact repro, in the function's own source comment.
           </p>
         </div>
         <pre class="code-panel"><code>{abiHashSample}</code></pre>
@@ -96,98 +107,90 @@ const abiSteps = [
     </div>
   </section>
 
-  <section class="section section--alt">
+  <hr class="rule" />
+
+  <section class="section section--paper">
     <div class="container">
-      <SectionHeading index="4" eyebrow="the C ABI" title="Handles are a bare u64, records cross by const pointer" />
+      <SectionHeading index="§04" eyebrow="the C ABI" title="Handles are a bare u64. Records cross by const pointer." />
       <p class="constrained">
-        Every ZMP object handle is a packed <code>index</code> + <code>generation</code> pair —
-        a bare scalar, never a struct passed by value, because wasm32, AArch64, and x86-64 lower
-        small structs-by-value differently (register-splitting vs. indirect). Records are passed by
-        const pointer for the same reason. This isn't a detail found in a design review — it's the
-        exact bug the ledger example's own conformance test caught the first time it ran against an
-        earlier by-value ABI: a <code>RuntimeError: unreachable</code> from a struct field landing
-        at the wrong offset.
+        Every ZMP object handle is a packed <code>index</code> + <code>generation</code> pair — a
+        bare scalar, never a struct passed by value, because wasm32, AArch64, and x86-64 lower
+        small structs-by-value differently (register-splitting vs. indirect). Records are passed
+        by const pointer for the same reason. This isn't a detail found in a design review — it's
+        the exact bug the ledger example's own conformance test caught the first time it ran
+        against an earlier by-value ABI: a <code>RuntimeError: unreachable</code> from a struct
+        field landing at the wrong offset.
       </p>
       <p class="constrained">
         The native C ABI conformance test (<code>examples/ledger/core/conformance.c</code>) runs
         the same operation sequence the generated TypeScript binding's own test runs — construct,
         add a person, add an expense, settle, release — through the real <code>zmp_abi.h</code> C
         header, with 8 real POSIX threads hammering one handle 2,000 times each to prove the
-        per-object lock actually holds under concurrency. It's proven to matter by breaking it on
-        purpose first: the same test run with the lock removed produced 7,996 instead of 40,000 —
-        a genuine lost-update race, not a hypothetical one.
+        per-object lock holds under concurrency. Proven to matter by breaking it on purpose first:
+        the same test with the lock removed produced 7,996 instead of 40,000 — a genuine
+        lost-update race, not a hypothetical one.
       </p>
     </div>
   </section>
 </BaseLayout>
 
 <style>
-  .page-hero { padding: 4.5rem 0 3rem; }
-  .page-hero h1 { margin: 1rem 0 1rem; max-width: 42rem; }
-  .page-hero__lede { max-width: 34rem; }
-
-  .section { padding: 4rem 0; }
-  .section--alt { background: var(--surface); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-
-  .layers {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 1.5rem;
-  }
-  .layer {
-    padding: 1.5rem;
-    border: 1px solid var(--line-strong);
-    border-radius: 6px;
-  }
-  .layer__sub { display: block; margin-bottom: 0.6rem; font-size: 0.66rem; }
-  .layer h3 { font-size: 1rem; margin-bottom: 0.6rem; }
-  .layer p { font-size: 0.88rem; margin: 0; }
-
-  .abi-steps {
-    list-style: none;
-    counter-reset: step;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 1.1rem;
-    max-width: 42rem;
-  }
-  .abi-steps li {
-    counter-increment: step;
+  .page-hero {
     position: relative;
-    padding-left: 2.6rem;
-    color: var(--text);
-    font-size: 0.95rem;
+    padding: 5rem 0 4rem;
+    background:
+      radial-gradient(120% 90% at 88% 12%, rgba(247, 164, 29, 0.10), transparent 55%),
+      radial-gradient(140% 110% at 0% 0%, var(--paper) 0%, transparent 42%),
+      linear-gradient(180deg, #ffffff 0%, #fafaf8 100%);
   }
-  .abi-steps li::before {
-    content: counter(step);
+  .page-hero::before {
+    content: '';
     position: absolute;
-    left: 0;
-    top: -0.15rem;
-    width: 1.8rem;
-    height: 1.8rem;
-    display: grid;
-    place-items: center;
-    background: var(--surface-2);
-    border: 1px solid var(--line-strong);
-    border-radius: 4px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.8rem;
-    color: var(--accent);
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(60% 50% at 92% 18%, rgba(247, 164, 29, 0.06), transparent 70%);
+    mix-blend-mode: multiply;
+  }
+  .page-hero .container { position: relative; z-index: 1; }
+  .page-hero__meta { margin-bottom: 2rem; }
+  .page-hero h1 { margin-bottom: 1.5rem; }
+  .page-hero__lede { max-width: 38ch; font-size: 1.1rem; color: var(--text); }
+
+  .section { padding: 5rem 0; }
+  .section--paper { background: var(--paper); }
+
+  .layers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border: var(--rule-thin) solid var(--ink); }
+  .layer { padding: 1.75rem 1.5rem; border-right: var(--rule-thin) solid var(--ink); display: flex; flex-direction: column; gap: 0.7rem; }
+  .layer:last-child { border-right: none; }
+  .layer__title {
+    font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+    font-size: 1rem; font-weight: 700; color: var(--ink);
+  }
+  .layer p { font-size: 0.9rem; margin: 0; }
+
+  .abi-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; max-width: 46rem; }
+  .abi-steps li {
+    display: grid; grid-template-columns: 3rem 1fr; gap: 1.25rem;
+    padding: 1.25rem 0; border-top: var(--rule-thin) solid var(--line);
+    align-items: baseline; color: var(--text); font-size: 0.96rem;
+  }
+  .abi-steps li:first-child { border-top: var(--rule-thin) solid var(--ink); }
+  .abi-steps li:last-child { border-bottom: var(--rule-thin) solid var(--ink); }
+  .abi-steps__n {
+    font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+    font-size: 1.1rem; font-weight: 700; color: var(--accent-ink);
   }
 
-  .split {
-    display: grid;
-    grid-template-columns: 1.1fr 1fr;
-    gap: 2.5rem;
-    align-items: start;
-  }
-  .code-panel { margin: 0; font-size: 0.8rem; position: sticky; top: 6rem; }
-  .constrained { max-width: 42rem; }
+  .split { display: grid; grid-template-columns: 1.1fr 1fr; gap: 2.5rem; align-items: start; }
+  .split__text p { margin-bottom: 1rem; }
+  .split__text p:last-child { margin-bottom: 0; }
+  .code-panel { margin: 0; font-size: 0.78rem; position: sticky; top: 5.5rem; }
+  .constrained { max-width: 46rem; margin-bottom: 1rem; }
 
   @media (max-width: 900px) {
     .layers { grid-template-columns: 1fr; }
+    .layer { border-right: none; border-bottom: var(--rule-thin) solid var(--ink); }
+    .layer:last-child { border-bottom: none; }
     .split { grid-template-columns: 1fr; }
     .code-panel { position: static; }
   }
