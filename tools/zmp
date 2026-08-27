@@ -49,6 +49,15 @@ zmp — Zig Multiplatform CLI
                          consuming the host static lib through zmp_abi.h) —
                          needs gtk4 dev headers (Debian/Ubuntu: libgtk-4-dev)
   zmp desktop --run      Same, then launch it
+  zmp compoze-test       Run compoze's headless suite: the differ's exact-op
+                         tables, the fuzz invariant against the MockTree
+                         oracle, the counter and ledger demos driven with no
+                         GUI, plus the DOM adapter over the REAL wasm in Node
+  zmp compoze-desktop    Build the compoze GTK4 demos (counter + ledger) —
+       [--run-counter|--run-ledger]   needs gtk4 dev headers, like `zmp desktop`
+  zmp compoze-web        Build the compoze web demos into zig-out/compoze-web
+                         and run the Node DOM-adapter test against the wasm
+  zmp compoze-web-serve  Serve zig-out/compoze-web on :8731 for a browser
   zmp swift-test         Compile the hand-written Swift binding (examples/
                          ledger/platforms/ios/Sources/Ledger) with swiftc and
                          run a console sample against the real static lib —
@@ -159,6 +168,41 @@ case "$cmd" in
       *) echo "usage: zmp package web   (ios/android need Xcode/the Android SDK, unavailable here)"; exit 1 ;;
     esac
     ;;
+  compoze-test)
+    zig build test
+    zig build compoze-web
+    node --test --test-timeout=15000 compoze/adapters/web/test/dom-adapter.test.mjs
+    ;;
+  compoze-desktop)
+    # Same brew pkg-config dance as `desktop`.
+    if command -v brew >/dev/null 2>&1; then
+      brew_prefix="$(brew --prefix)"
+      export PKG_CONFIG_PATH="${brew_prefix}/lib/pkgconfig:${brew_prefix}/share/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
+    fi
+    if ! pkg-config --exists gtk4 2>/dev/null; then
+      echo "error: gtk4 not found via pkg-config — install the GTK4 dev headers first" >&2
+      echo "       (Debian/Ubuntu: sudo apt install libgtk-4-dev)" >&2
+      exit 1
+    fi
+    case "${2:-}" in
+      --run-counter) zig build compoze-counter-gtk-run ;;
+      --run-ledger) zig build compoze-ledger-gtk-run ;;
+      *)
+        zig build compoze-counter-gtk
+        zig build compoze-ledger-gtk
+        echo "desktop artifacts: zig-out/desktop/compoze-{counter,ledger}-gtk"
+        ;;
+    esac
+    ;;
+  compoze-web)
+    zig build compoze-web
+    node --test --test-timeout=15000 compoze/adapters/web/test/dom-adapter.test.mjs
+    echo "web demo staged: zig-out/compoze-web (serve with: zmp compoze-web-serve)"
+    ;;
+  compoze-web-serve)
+    zig build compoze-web
+    node tools/compoze/serve.mjs zig-out/compoze-web 8731
+    ;;
   swift-test)
     if ! command -v swiftc >/dev/null 2>&1; then
       echo "error: swiftc not found — install a Swift toolchain first" >&2
@@ -254,6 +298,16 @@ case "$cmd" in
     step "gen all + the generated-binding test (proves the GENERATED TS binding, not just the hand-written one)"
     "$0" gen all
     node examples/ledger/platforms/web/test/generated.test.mjs
+
+    step "compoze-web (compoze's DOM adapter over the REAL wasm in Node — no toolchain needed)"
+    "$0" compoze-web
+
+    step "compoze-desktop (compoze GTK4 demos, compile-only — skipped when gtk4 headers are absent)"
+    if pkg-config --exists gtk4 2>/dev/null; then
+      "$0" compoze-desktop
+    else
+      echo "skipped: gtk4 not found via pkg-config (install libgtk-4-dev to include this step)"
+    fi
 
     step "desktop (Linux GTK4 shell, compile-only — skipped when gtk4 headers are absent)"
     if pkg-config --exists gtk4 2>/dev/null; then

@@ -37,6 +37,11 @@
         "build.zig.zon",
         "runtime",
         "zmp-std",
+        // compoze's module surface only — its demos and per-platform
+        // adapters stay out, same rule as examples/ above.
+        "compoze/compoze.zig",
+        "compoze/core",
+        "compoze/abi",
         "tools/genabi/main.zig",
         "tools/genabi/abihash.zig",
         "README.md",

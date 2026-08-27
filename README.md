@@ -26,6 +26,13 @@ Run it yourself:
 ./tools/zmp desktop           # Linux GTK4 desktop shell over the SAME native static lib, through
                               # zmp_abi.h — the native callback path driven from a real GUI event
                               # loop (needs libgtk-4-dev; `--run` to launch it)
+./tools/zmp compoze-test      # compoze (the UI library): differ op-sequence tables, the fuzz
+                              # invariant apply(diff(A,B))==B against an independent oracle, the
+                              # counter + ledger demos driven headlessly, and the DOM adapter
+                              # exercised over the REAL wasm in Node — no GUI, no toolchain
+./tools/zmp compoze-desktop   # the same demos as real GTK4 windows (needs libgtk-4-dev);
+                              # --run-ledger launches the five-pane ledger UI
+./tools/zmp compoze-web-serve # the same demos in a browser: zig-out/compoze-web on :8731
 ./tools/zmp swift-test        # compiles the hand-written Swift binding with swiftc and runs a
                               # console sample against the SAME native static lib — the operation
                               # sequence conformance.c runs, driven from Swift (needs a Swift toolchain)
@@ -102,6 +109,29 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   fix (§4.1 restated precisely): **records cross by const pointer, and
   the handle is a bare `u64`**, never a struct passed by value. See the
   comment on `zmp_handle` in `zmp_abi.h`.
+* **`compoze/`** — a dead-simple multiplatform UI library: one Zig
+  `view(state)` function, rebuilt per frame and diffed against a retained
+  tree, the difference crossing to each host as a flat buffer of
+  pointer-free 32-byte mutation ops (byte-identical on wasm32 and native —
+  the layout-divergence bug class from this file's `zmp_handle` story,
+  closed by construction). The protocol is pull-only: compoze never
+  invokes a host callback, so the fires-under-a-lock deadlock documented
+  two bullets down cannot exist, and the wasm host — which cannot take C
+  function pointers — needs nothing special. Ten node kinds (exactly the
+  vocabulary the hand-written GTK4 and SwiftUI shells share), two real
+  adapters: GTK4 (`compoze/adapters/gtk4`, ~590 lines of C) and the DOM
+  (`compoze/adapters/web`, dependency-free JS). The five-pane ledger
+  screen is expressed once (`compoze/examples/ledger-ui/view.zig`, ~70
+  lines) and was verified rendering and settling on BOTH — a real GTK4
+  window on a nested X server and real Chrome — with identical +50/−50
+  balances and `settlement-1` receipts. Trust is headless: the differ's
+  exact-op tables, a seeded fuzz invariant (`apply(diff(A,B)) == B`)
+  checked against `MockTree` — an op applier written before and
+  independently of the differ, which found a real protocol bug on seed 0
+  (root replacement destroyed the still-attached old root) — and both
+  demos driven through the full runtime with no GUI, all in
+  `zig build test`. See `compoze/README.md` for the wire format and the
+  blunt list of what v0 does not do.
 * **`examples/ledger/platforms/ios/Sources/Ledger/{Ledger,Marshal,Runtime}.swift`**
   — the hand-written Swift binding, now compiled by `swiftc` and executed
   against the real native static library on the host
@@ -1197,6 +1227,16 @@ examples/ledger/
     linux-gtk/           REAL: a GTK4 desktop app (main.c) over the host static lib through
                          zmp_abi.h — the native function-pointer callback path from a real GUI
                          event loop (`zmp desktop`; needs libgtk-4-dev, see its README)
+compoze/
+  compoze.zig            the UI library's module root (b.addModule("compoze"); imports nothing)
+  core/                  node model (10 kinds), pointer-free 32-byte op protocol, the differ,
+                         MockTree (the independent test oracle), Runtime (frame engine)
+  abi/                   compoze_abi.h (hand-written — genabi can't express a recursive tree)
+                         + root.zig (the compoze_* exports; binds an app at compile time)
+  adapters/gtk4/         the app-agnostic GTK4 adapter (C) — REAL, runs
+  adapters/web/          the DOM adapter (dependency-free JS) + fake-DOM Node test — REAL, runs
+  examples/counter/      the two-widget first-milestone demo, both hosts
+  examples/ledger-ui/    the five-pane ledger screen as ONE view function, both hosts
 tools/
   genabi/main.zig        comptime-reflects an api + wire module into zmp.abi.json
   genabi/abihash.zig     comptime structural fingerprint shared by genabi (abi_hash) and lib.zig (zmp_abi_hash())

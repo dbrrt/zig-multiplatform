@@ -118,6 +118,24 @@ fn compozeAbiModule(b: *std.Build, app_root: []const u8, target: std.Build.Resol
         .optimize = optimize,
     });
     app.addImport("compoze", compoze);
+    // Apps that drive a zmp core directly (the ledger demo) get the same
+    // zmp + api modules the ledger's own tests use; the counter ignores
+    // them. Unused imports cost nothing.
+    app.addImport("zmp", zmp);
+    const zmp_std = b.createModule(.{
+        .root_source_file = b.path("zmp-std/std.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    zmp_std.addImport("zmp", zmp);
+    const api = b.createModule(.{
+        .root_source_file = b.path("examples/ledger/core/api.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    api.addImport("zmp", zmp);
+    api.addImport("zmp_std", zmp_std);
+    app.addImport("api", api);
     const abi = b.createModule(.{
         .root_source_file = b.path("compoze/abi/root.zig"),
         .target = target,
@@ -217,6 +235,64 @@ pub fn build(b: *std.Build) void {
     const run_gtk = b.addRunArtifact(gtk_exe);
     const gtk_run_step = b.step("gtk-run", "Build and launch the Linux GTK4 desktop shell");
     gtk_run_step.dependOn(&run_gtk.step);
+
+    // --- compoze hosts (compoze/adapters/*) -------------------------------
+    // Same lazy discipline as `gtk`: pkg-config only runs when a compoze
+    // GTK step is requested, so GTK-less machines are unaffected.
+    {
+        const demos = [_]struct { name: []const u8, app: []const u8, main_c: []const u8 }{
+            .{ .name = "compoze-counter-gtk", .app = "compoze/examples/counter/app.zig", .main_c = "compoze/examples/counter/host_gtk/main.c" },
+            .{ .name = "compoze-ledger-gtk", .app = "compoze/examples/ledger-ui/app.zig", .main_c = "compoze/examples/ledger-ui/host_gtk/main.c" },
+        };
+        inline for (demos) |demo| {
+            const app_lib = b.addLibrary(.{
+                .name = demo.name ++ "-core",
+                .linkage = .static,
+                .root_module = compozeAbiModule(b, demo.app, target, optimize),
+            });
+            const host_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+            host_mod.addCSourceFile(.{ .file = b.path("compoze/adapters/gtk4/compoze_gtk.c"), .flags = &.{"-std=c11"} });
+            host_mod.addCSourceFile(.{ .file = b.path(demo.main_c), .flags = &.{"-std=c11"} });
+            host_mod.addIncludePath(b.path("compoze/abi"));
+            host_mod.linkLibrary(app_lib);
+            host_mod.linkSystemLibrary("gtk4", .{});
+            const exe = b.addExecutable(.{ .name = demo.name, .root_module = host_mod });
+            const install = b.addInstallArtifact(exe, .{ .dest_dir = .{ .override = .{ .custom = "desktop" } } });
+            const step = b.step(demo.name, "Build the " ++ demo.name ++ " demo (requires gtk4 via pkg-config)");
+            step.dependOn(&install.step);
+            const run = b.addRunArtifact(exe);
+            const run_step = b.step(demo.name ++ "-run", "Build and launch " ++ demo.name);
+            run_step.dependOn(&run.step);
+        }
+    }
+
+    // compoze-web: the counter compiled to wasm32-freestanding plus the DOM
+    // adapter and host page staged into zig-out/compoze-web/, ready for
+    // `node tools/compoze/serve.mjs zig-out/compoze-web 8731` or the Node
+    // fake-DOM test (compoze/adapters/web/test/dom-adapter.test.mjs).
+    {
+        const wasm_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
+        const counter_wasm = b.addExecutable(.{
+            .name = "compoze_counter",
+            .root_module = compozeAbiModule(b, "compoze/examples/counter/app.zig", wasm_target, optimize),
+        });
+        counter_wasm.entry = .disabled;
+        counter_wasm.rdynamic = true;
+        const web_step = b.step("compoze-web", "Build the compoze counter wasm + stage the web demo into zig-out/compoze-web/");
+        web_step.dependOn(&b.addInstallArtifact(counter_wasm, .{ .dest_dir = .{ .override = .{ .custom = "compoze-web" } } }).step);
+        web_step.dependOn(&b.addInstallFileWithDir(b.path("compoze/adapters/web/index.html"), .{ .custom = "compoze-web" }, "index.html").step);
+        web_step.dependOn(&b.addInstallFileWithDir(b.path("compoze/adapters/web/compoze-dom.mjs"), .{ .custom = "compoze-web" }, "compoze-dom.mjs").step);
+
+        // The ledger demo, same adapter, second page.
+        const ledger_wasm = b.addExecutable(.{
+            .name = "compoze_ledger",
+            .root_module = compozeAbiModule(b, "compoze/examples/ledger-ui/app.zig", wasm_target, optimize),
+        });
+        ledger_wasm.entry = .disabled;
+        ledger_wasm.rdynamic = true;
+        web_step.dependOn(&b.addInstallArtifact(ledger_wasm, .{ .dest_dir = .{ .override = .{ .custom = "compoze-web" } } }).step);
+        web_step.dependOn(&b.addInstallFileWithDir(b.path("compoze/adapters/web/ledger.html"), .{ .custom = "compoze-web" }, "ledger.html").step);
+    }
 
     // --- Swift binding sample (examples/ledger/platforms/ios) ------------
     // Compiles the REAL hand-written Swift binding (Sources/Ledger/*.swift)
@@ -522,6 +598,21 @@ pub fn build(b: *std.Build) void {
     compoze_abi_wasm.entry = .disabled;
     compoze_abi_wasm.rdynamic = true;
     test_step.dependOn(&compoze_abi_wasm.step);
+
+    // The ledger demo, driven headlessly through the real Runtime and the
+    // MockTree oracle: mount -> add people -> expense -> +50/-50 balances
+    // -> settle through the app's own EventLoop. No GUI, no toolchain.
+    {
+        const ledger_ui_mod = b.createModule(.{
+            .root_source_file = b.path("compoze/examples/ledger-ui/app_test.zig"),
+            .target = target,
+            .optimize = optimize,
+        });
+        ledger_ui_mod.addImport("compoze", compoze_test_mod);
+        ledger_ui_mod.addImport("zmp", test_mods.zmp);
+        ledger_ui_mod.addImport("api", test_mods.api);
+        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = ledger_ui_mod })).step);
+    }
     test_step.dependOn(&b.addRunArtifact(core_tests).step);
     test_step.dependOn(&run_conformance.step);
 

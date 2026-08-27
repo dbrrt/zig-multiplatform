@@ -113,6 +113,12 @@ export fn compoze_ops_len(h: u64) u32 {
     const rt = runtimes.get(handle) orelse return 0;
     runtimes.lock(handle);
     defer runtimes.unlock(handle);
+    // 0 when NOTHING is pending, per the header contract — an empty
+    // finalized buffer is still 16 header bytes, and returning those
+    // would spin every host's `while (ops_len > 0)` drain loop forever
+    // (which is exactly how this bug was found, by the DOM adapter's
+    // Node test hanging).
+    if (rt.ops.count() == 0) return 0;
     const buf = rt.opsBytes() catch @panic("OOM");
     return @intCast(buf.len);
 }

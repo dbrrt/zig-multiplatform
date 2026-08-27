@@ -37,6 +37,22 @@ desktop:
 desktop-run:
     ./tools/zmp desktop --run
 
+# compoze: headless suite (differ tables + fuzz + demos + Node DOM adapter)
+compoze-test:
+    ./tools/zmp compoze-test
+
+# compoze: build the GTK4 demos (needs libgtk-4-dev)
+compoze-desktop:
+    ./tools/zmp compoze-desktop
+
+# compoze: launch the ledger demo on GTK4
+compoze-ledger:
+    ./tools/zmp compoze-desktop --run-ledger
+
+# compoze: stage the web demos and serve them on :8731
+compoze-web-serve:
+    ./tools/zmp compoze-web-serve
+
 # Compile the iOS Swift binding and run its console sample against the native static lib
 swift-test:
     ./tools/zmp swift-test
@@ -95,11 +111,11 @@ clean:
 
 # Format all Zig source files in place
 fmt:
-    zig fmt runtime zmp-std examples build.zig tools/genabi tools/gen-ts tools/gen-swift tools/gen-kotlin
+    zig fmt runtime zmp-std examples compoze build.zig tools/genabi tools/gen-ts tools/gen-swift tools/gen-kotlin
 
 # Check formatting without modifying files
 fmt-check:
-    zig fmt --check runtime zmp-std examples build.zig tools/genabi tools/gen-ts tools/gen-swift tools/gen-kotlin
+    zig fmt --check runtime zmp-std examples compoze build.zig tools/genabi tools/gen-ts tools/gen-swift tools/gen-kotlin
 
 # Run the presentation site (site/, Astro) in dev mode
 site-dev:
