@@ -33,6 +33,9 @@ Run it yourself:
 ./tools/zmp compoze-desktop   # the same demos as real GTK4 windows (needs libgtk-4-dev);
                               # --run-ledger launches the five-pane ledger UI
 ./tools/zmp compoze-web-serve # the same demos in a browser: zig-out/compoze-web on :8731
+just compoze-explorer         # the component explorer (Storybook-lite): browse the kit's 11
+                              # components + stories with a live actions log — one Zig view,
+                              # rendered native (GTK4) and in a browser (responsive = mobile)
 ./tools/zmp swift-test        # compiles the hand-written Swift binding with swiftc and runs a
                               # console sample against the SAME native static lib — the operation
                               # sequence conformance.c runs, driven from Swift (needs a Swift toolchain)
@@ -1237,6 +1240,11 @@ compoze/
   adapters/web/          the DOM adapter (dependency-free JS) + fake-DOM Node test — REAL, runs
   examples/counter/      the two-widget first-milestone demo, both hosts
   examples/ledger-ui/    the five-pane ledger screen as ONE view function, both hosts
+  components/            the kit: 11 reusable components as pure functions over the
+                         primitives (consistent across adapters by construction) + the
+                         story catalog — see its README
+  explorer/              the component explorer (Storybook-lite): nav, stacked stories,
+                         a live actions log; itself a compoze app, REAL on both hosts
 tools/
   genabi/main.zig        comptime-reflects an api + wire module into zmp.abi.json
   genabi/abihash.zig     comptime structural fingerprint shared by genabi (abi_hash) and lib.zig (zmp_abi_hash())

@@ -243,6 +243,7 @@ pub fn build(b: *std.Build) void {
         const demos = [_]struct { name: []const u8, app: []const u8, main_c: []const u8 }{
             .{ .name = "compoze-counter-gtk", .app = "compoze/examples/counter/app.zig", .main_c = "compoze/examples/counter/host_gtk/main.c" },
             .{ .name = "compoze-ledger-gtk", .app = "compoze/examples/ledger-ui/app.zig", .main_c = "compoze/examples/ledger-ui/host_gtk/main.c" },
+            .{ .name = "compoze-explorer-gtk", .app = "compoze/explorer/app.zig", .main_c = "compoze/explorer/host_gtk/main.c" },
         };
         inline for (demos) |demo| {
             const app_lib = b.addLibrary(.{
@@ -292,6 +293,17 @@ pub fn build(b: *std.Build) void {
         ledger_wasm.rdynamic = true;
         web_step.dependOn(&b.addInstallArtifact(ledger_wasm, .{ .dest_dir = .{ .override = .{ .custom = "compoze-web" } } }).step);
         web_step.dependOn(&b.addInstallFileWithDir(b.path("compoze/adapters/web/ledger.html"), .{ .custom = "compoze-web" }, "ledger.html").step);
+
+        // The component explorer, same adapter, third page (responsive —
+        // it is also the suite's mobile story).
+        const explorer_wasm = b.addExecutable(.{
+            .name = "compoze_explorer",
+            .root_module = compozeAbiModule(b, "compoze/explorer/app.zig", wasm_target, optimize),
+        });
+        explorer_wasm.entry = .disabled;
+        explorer_wasm.rdynamic = true;
+        web_step.dependOn(&b.addInstallArtifact(explorer_wasm, .{ .dest_dir = .{ .override = .{ .custom = "compoze-web" } } }).step);
+        web_step.dependOn(&b.addInstallFileWithDir(b.path("compoze/adapters/web/explorer.html"), .{ .custom = "compoze-web" }, "explorer.html").step);
     }
 
     // --- Swift binding sample (examples/ledger/platforms/ios) ------------
@@ -612,6 +624,17 @@ pub fn build(b: *std.Build) void {
         ledger_ui_mod.addImport("zmp", test_mods.zmp);
         ledger_ui_mod.addImport("api", test_mods.api);
         test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = ledger_ui_mod })).step);
+
+        // The component explorer, headless: clicks through the whole
+        // catalog (a kitchen-sink sweep of the vocabulary through the
+        // real differ) and exercises the interactive stories + log.
+        const explorer_mod = b.createModule(.{
+            .root_source_file = b.path("compoze/explorer/explorer_test.zig"),
+            .target = target,
+            .optimize = optimize,
+        });
+        explorer_mod.addImport("compoze", compoze_test_mod);
+        test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = explorer_mod })).step);
     }
     test_step.dependOn(&b.addRunArtifact(core_tests).step);
     test_step.dependOn(&run_conformance.step);

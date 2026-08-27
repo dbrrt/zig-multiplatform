@@ -54,6 +54,16 @@ pub const wire_magic = ops.magic;
 /// buffers to an in-memory tree and assert structure with no GUI.
 pub const MockTree = model.MockTree;
 
+/// The component kit: reusable composites over the primitive vocabulary
+/// (compoze/components/kit.zig), consistent across adapters by
+/// construction. Browse them with the explorer (compoze/explorer).
+pub const Kit = @import("components/kit.zig").Kit;
+
+/// The kit's story catalog (compoze/components/stories.zig) — what the
+/// explorer renders. Exported here so apps outside the module can reach
+/// it without relative-path imports.
+pub const Stories = @import("components/stories.zig").Stories;
+
 /// Bump when the wire protocol (op record layout, opcode/kind/prop-key
 /// values, event kinds) changes incompatibly. Hosts assert on it.
 pub const abi_version: u32 = 1;
@@ -68,4 +78,6 @@ test {
     _ = runtime;
     _ = model;
     _ = @import("core/diff_fuzz.zig");
+    _ = @import("components/kit.zig");
+    _ = @import("components/stories.zig");
 }

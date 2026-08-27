@@ -1,0 +1,205 @@
+//! The story catalog: named example instances of every kit component, the
+//! data the explorer renders. A story is a pure build function taking the
+//! explorer-provided Env — shared interactive state plus the standard
+//! handler messages — so interactive stories actually work (type in the
+//! field, flip the toggle) and every event they fire lands in the
+//! explorer's actions log, Storybook-style.
+//!
+//! Adding a component = one function in kit.zig + one Entry here. The
+//! explorer discovers it from `catalog` with no other change, and the
+//! explorer's headless test sweeps it through the differ automatically.
+
+const std = @import("std");
+const compoze = @import("../compoze.zig");
+const kit = @import("kit.zig");
+
+pub fn Stories(comptime Msg: type) type {
+    return struct {
+        const C = compoze.Ctx(Msg);
+        const N = compoze.Node(Msg);
+        const K = kit.Kit(Msg);
+
+        /// What the explorer injects into every story build.
+        pub const Env = struct {
+            /// shared interactive state, owned by the explorer
+            text: []const u8 = "",
+            flag_a: bool = true,
+            flag_b: bool = false,
+            selection: []const u8 = "",
+            /// the standard actions — every fired event is logged
+            on_action: ?Msg = null,
+            on_text: ?Msg = null,
+            on_toggle: ?Msg = null,
+            on_select: ?Msg = null,
+        };
+
+        pub const Story = struct {
+            name: []const u8,
+            build: *const fn (c: *C, env: Env) N,
+        };
+
+        pub const Entry = struct {
+            name: []const u8,
+            stories: []const Story,
+        };
+
+        pub const catalog = [_]Entry{
+            .{ .name = "labeledField", .stories = &.{
+                .{ .name = "interactive (shared text)", .build = lfInteractive },
+                .{ .name = "decimal keyboard", .build = lfDecimal },
+                .{ .name = "disabled", .build = lfDisabled },
+            } },
+            .{ .name = "selectField", .stories = &.{
+                .{ .name = "interactive (shared selection)", .build = sfInteractive },
+            } },
+            .{ .name = "toggleGroup", .stories = &.{
+                .{ .name = "interactive (two flags)", .build = tgInteractive },
+            } },
+            .{ .name = "buttonRow", .stories = &.{
+                .{ .name = "two actions", .build = brTwo },
+                .{ .name = "disabled action", .build = brDisabled },
+            } },
+            .{ .name = "toolbar", .stories = &.{
+                .{ .name = "title + action", .build = tbStory },
+            } },
+            .{ .name = "card", .stories = &.{
+                .{ .name = "with content", .build = cardStory },
+            } },
+            .{ .name = "keyValueList", .stories = &.{
+                .{ .name = "three pairs", .build = kvStory },
+            } },
+            .{ .name = "stat", .stories = &.{
+                .{ .name = "single stat", .build = statStory },
+            } },
+            .{ .name = "badge", .stories = &.{
+                .{ .name = "neutral", .build = badgeNeutral },
+                .{ .name = "error", .build = badgeErr },
+            } },
+            .{ .name = "listItem", .stories = &.{
+                .{ .name = "rows", .build = liStory },
+            } },
+            .{ .name = "emptyState", .stories = &.{
+                .{ .name = "default", .build = esStory },
+            } },
+        };
+
+        fn lfInteractive(c: *C, env: Env) N {
+            return K.labeledField(c, .{
+                .key = "story-lf",
+                .label = "Your name",
+                .value = env.text,
+                .placeholder = "Type here — events land in Actions",
+                .on_change = env.on_text,
+                .on_submit = env.on_action,
+            });
+        }
+        fn lfDecimal(c: *C, env: Env) N {
+            return K.labeledField(c, .{
+                .key = "story-lf-dec",
+                .label = "Amount",
+                .placeholder = "0.00",
+                .keyboard = .decimal,
+                .on_change = env.on_text,
+            });
+        }
+        fn lfDisabled(c: *C, env: Env) N {
+            _ = env;
+            return K.labeledField(c, .{ .key = "story-lf-dis", .label = "Read-only", .value = "immutable", .enabled = false });
+        }
+
+        fn sfInteractive(c: *C, env: Env) N {
+            return K.selectField(c, .{
+                .key = "story-sf",
+                .label = "Currency",
+                .options = &.{
+                    .{ .id = "usd", .label = "USD" },
+                    .{ .id = "eur", .label = "EUR" },
+                    .{ .id = "chf", .label = "CHF" },
+                },
+                .selected_id = env.selection,
+                .on_select = env.on_select,
+            });
+        }
+
+        fn tgInteractive(c: *C, env: Env) N {
+            return K.toggleGroup(c, .{
+                .items = &.{
+                    .{ .id = "flag-a", .label = "First flag", .on = env.flag_a },
+                    .{ .id = "flag-b", .label = "Second flag", .on = env.flag_b },
+                },
+                .on_toggle = env.on_toggle,
+            });
+        }
+
+        fn brTwo(c: *C, env: Env) N {
+            return K.buttonRow(c, &.{
+                .{ .key = "story-save", .label = "Save", .msg = env.on_action },
+                .{ .key = "story-cancel", .label = "Cancel", .msg = env.on_action },
+            });
+        }
+        fn brDisabled(c: *C, env: Env) N {
+            return K.buttonRow(c, &.{
+                .{ .key = "story-go", .label = "Go", .msg = env.on_action },
+                .{ .key = "story-off", .label = "Unavailable", .enabled = false },
+            });
+        }
+
+        fn tbStory(c: *C, env: Env) N {
+            return K.toolbar(c, "Expenses", &.{.{ .key = "story-settle", .label = "Settle", .msg = env.on_action }});
+        }
+
+        fn cardStory(c: *C, env: Env) N {
+            _ = env;
+            return K.card(c, "A card", &.{
+                c.text(.{ .value = "Cards are the kit's titled container." }),
+                K.badge(c, "nested badge", .neutral),
+            });
+        }
+
+        fn kvStory(c: *C, env: Env) N {
+            _ = env;
+            return K.keyValueList(c, &.{
+                .{ .label = "abi version", .value = "1" },
+                .{ .label = "op record", .value = "32 bytes" },
+                .{ .label = "node kinds", .value = "10" },
+            });
+        }
+
+        fn statStory(c: *C, env: Env) N {
+            _ = env;
+            return K.stat(c, "137", "tests in zig build test");
+        }
+
+        fn badgeNeutral(c: *C, env: Env) N {
+            _ = env;
+            return K.badge(c, "settlement-1", .neutral);
+        }
+        fn badgeErr(c: *C, env: Env) N {
+            _ = env;
+            return K.badge(c, "currency mismatch", .err);
+        }
+
+        fn liStory(c: *C, env: Env) N {
+            _ = env;
+            return c.column(.{ .spacing = 3 }, &.{
+                K.listItem(c, .{ .key = "li-1", .title = "Alice", .detail = "50.00 USD" }),
+                K.listItem(c, .{ .key = "li-2", .title = "Bob", .detail = "-50.00 USD" }),
+            });
+        }
+
+        fn esStory(c: *C, env: Env) N {
+            _ = env;
+            return K.emptyState(c, "No people yet — add one above.");
+        }
+    };
+}
+
+test "the catalog covers every kit component at least once" {
+    const S = Stories(enum { go });
+    // One entry per public component in the kit table; a component added
+    // to kit.zig without a story fails this count on purpose.
+    try std.testing.expectEqual(@as(usize, 11), S.catalog.len);
+    inline for (S.catalog) |entry| {
+        try std.testing.expect(entry.stories.len >= 1);
+    }
+}

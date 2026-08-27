@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>compoze explorer</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    margin: 0;
+    padding: 2rem;
+    font-family: system-ui, -apple-system, sans-serif;
+    background: Canvas;
+    color: CanvasText;
+    display: flex;
+    justify-content: center;
+  }
+  #root { width: min(28rem, 100%); }
+  .cz-column { display: flex; flex-direction: column; gap: 6px; }
+  .cz-row { display: flex; flex-direction: row; align-items: center; gap: 6px; }
+  .cz-scroll { overflow-y: auto; max-height: 16rem; }
+  .cz-section { border: 1px solid color-mix(in srgb, CanvasText 25%, transparent); border-radius: 8px; padding: 0.75rem; margin: 0; }
+  .cz-section > legend { font-weight: 600; padding: 0 0.4rem; }
+  .cz-body { display: flex; flex-direction: column; gap: 6px; }
+  .cz-text { line-height: 1.4; }
+  .cz-heading { font-size: 1.35rem; font-weight: 700; }
+  .cz-mono { font-family: ui-monospace, "SF Mono", Consolas, monospace; }
+  .cz-err { color: #d0342c; }
+  button {
+    font: inherit;
+    padding: 0.4rem 1rem;
+    border: 1px solid color-mix(in srgb, CanvasText 30%, transparent);
+    border-radius: 6px;
+    background: color-mix(in srgb, CanvasText 6%, Canvas);
+    cursor: pointer;
+    align-self: flex-start;
+  }
+  button:hover:not(:disabled) { background: color-mix(in srgb, CanvasText 12%, Canvas); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  input[type="text"], select {
+    font: inherit;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid color-mix(in srgb, CanvasText 30%, transparent);
+    border-radius: 6px;
+    background: Field;
+    color: FieldText;
+  }
+  .cz-toggle { display: inline-flex; align-items: center; gap: 0.45rem; cursor: pointer; }
+
+/* Mobile: the page IS the mobile story (user-scoped: responsive web, not
+   native adapters). Below phone width every row stacks — a v0
+   styling-surface limitation applied to ALL rows, acceptable here. */
+@media (max-width: 640px) {
+  .cz-row { flex-direction: column; }
+  .cz-scroll { max-height: 12rem; }
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="module">
+  import { DomAdapter } from "./compoze-dom.mjs";
+
+  const bytes = await (await fetch("./compoze_explorer.wasm")).arrayBuffer();
+  // The counter needs no imports; if the module was built against the zmp
+  // host clock, satisfy the one env import it asks for.
+  let instance;
+  try {
+    ({ instance } = await WebAssembly.instantiate(bytes, {}));
+  } catch {
+    ({ instance } = await WebAssembly.instantiate(bytes, {
+      env: { zmp_host_now_ms: () => Date.now() },
+    }));
+  }
+  const exports = instance.exports;
+
+  // compoze_init writes the u64 handle through an out-param: stage 8 bytes
+  // with compoze_alloc, read little-endian, free. Fresh DataView after the
+  // calls — they may grow memory and detach earlier views.
+  const outPtr = exports.compoze_alloc(8);
+  const err = exports.compoze_init(outPtr);
+  if (err !== 0) throw new Error(`compoze_init failed: ${err}`);
+  const handle = new DataView(exports.memory.buffer).getBigUint64(outPtr, true);
+  exports.compoze_free(outPtr, 8);
+
+  const adapter = new DomAdapter(exports, document.getElementById("root"), handle, document);
+  adapter.mount();
+  // The periodic pump: an unchanged frame emits zero ops, so this is cheap.
+  setInterval(() => adapter.tick(), 50);
+</script>
+</body>
+</html>

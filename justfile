@@ -49,6 +49,10 @@ compoze-desktop:
 compoze-ledger:
     ./tools/zmp compoze-desktop --run-ledger
 
+# compoze: launch the component explorer (Storybook-lite) on GTK4
+compoze-explorer:
+    ./tools/zmp compoze-desktop --run-explorer
+
 # compoze: stage the web demos and serve them on :8731
 compoze-web-serve:
     ./tools/zmp compoze-web-serve

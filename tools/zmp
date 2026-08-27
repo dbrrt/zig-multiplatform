@@ -53,8 +53,9 @@ zmp — Zig Multiplatform CLI
                          tables, the fuzz invariant against the MockTree
                          oracle, the counter and ledger demos driven with no
                          GUI, plus the DOM adapter over the REAL wasm in Node
-  zmp compoze-desktop    Build the compoze GTK4 demos (counter + ledger) —
-       [--run-counter|--run-ledger]   needs gtk4 dev headers, like `zmp desktop`
+  zmp compoze-desktop    Build the compoze GTK4 demos (counter, ledger, and
+       [--run-counter|--run-ledger|--run-explorer]
+                         the component explorer) — needs gtk4 dev headers
   zmp compoze-web        Build the compoze web demos into zig-out/compoze-web
                          and run the Node DOM-adapter test against the wasm
   zmp compoze-web-serve  Serve zig-out/compoze-web on :8731 for a browser
@@ -187,10 +188,12 @@ case "$cmd" in
     case "${2:-}" in
       --run-counter) zig build compoze-counter-gtk-run ;;
       --run-ledger) zig build compoze-ledger-gtk-run ;;
+      --run-explorer) zig build compoze-explorer-gtk-run ;;
       *)
         zig build compoze-counter-gtk
         zig build compoze-ledger-gtk
-        echo "desktop artifacts: zig-out/desktop/compoze-{counter,ledger}-gtk"
+        zig build compoze-explorer-gtk
+        echo "desktop artifacts: zig-out/desktop/compoze-{counter,ledger,explorer}-gtk"
         ;;
     esac
     ;;
