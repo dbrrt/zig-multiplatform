@@ -96,6 +96,39 @@ fn buildGenabi(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     return b.addExecutable(.{ .name = "genabi", .root_module = root });
 }
 
+/// Assembles the compoze ABI layer (compoze/abi/root.zig) bound to one
+/// app module for one target: the module graph zmp <- compoze <- abi with
+/// `compoze_app` mapped to the app's root file. Every compoze host
+/// artifact — native static lib for GTK, wasm executable for the DOM —
+/// is one of these plus a wrapper.
+fn compozeAbiModule(b: *std.Build, app_root: []const u8, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    const zmp = b.createModule(.{
+        .root_source_file = b.path("runtime/zmp.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const compoze = b.createModule(.{
+        .root_source_file = b.path("compoze/compoze.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const app = b.createModule(.{
+        .root_source_file = b.path(app_root),
+        .target = target,
+        .optimize = optimize,
+    });
+    app.addImport("compoze", compoze);
+    const abi = b.createModule(.{
+        .root_source_file = b.path("compoze/abi/root.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    abi.addImport("zmp", zmp);
+    abi.addImport("compoze", compoze);
+    abi.addImport("compoze_app", app);
+    return abi;
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -120,6 +153,16 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     public_zmp_std.addImport("zmp", public_zmp);
+
+    // compoze: the multiplatform UI library (compoze/README.md). Pure Zig,
+    // platform-independent by construction — it imports nothing, not even
+    // zmp (only the ABI layer under compoze/abi/ needs zmp's HandleTable).
+    const public_compoze = b.addModule("compoze", .{
+        .root_source_file = b.path("compoze/compoze.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    _ = public_compoze;
 
     // --- host-native static library (default `zig build`) ---
     const host_mods = coreModules(b, target, optimize);
@@ -437,9 +480,48 @@ pub fn build(b: *std.Build) void {
     ledger_mod.addImport("zmp_std", test_mods.zmp_std);
     const core_tests = b.addTest(.{ .root_module = ledger_mod });
 
+    // compoze: the differ's exact-op-sequence tables, the ~300-seed fuzz
+    // invariant against the MockTree oracle, and the headless counter app.
+    // Pure Zig, no toolchain — this is compoze's trust anchor and it runs
+    // on every machine, always.
+    const compoze_test_mod = b.createModule(.{
+        .root_source_file = b.path("compoze/compoze.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const compoze_tests = b.addTest(.{ .root_module = compoze_test_mod });
+
     test_step.dependOn(&b.addRunArtifact(runtime_tests).step);
     test_step.dependOn(&b.addRunArtifact(std_tests).step);
     test_step.dependOn(&b.addRunArtifact(api_tests).step);
+    test_step.dependOn(&b.addRunArtifact(compoze_tests).step);
+
+    // The counter app's own test, with `compoze` resolved as a module.
+    const counter_test_mod = b.createModule(.{
+        .root_source_file = b.path("compoze/examples/counter/app.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    counter_test_mod.addImport("compoze", compoze_test_mod);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = counter_test_mod })).step);
+
+    // Compile checks of the ABI layer bound to the counter app, native and
+    // wasm32-freestanding — the comptime layout asserts in ops.zig fire on
+    // both, which is what keeps the op record byte-identical across
+    // targets without a separate probe. Cheap, toolchain-free, in `test`.
+    const compoze_abi_native = b.addLibrary(.{
+        .name = "compoze_counter",
+        .linkage = .static,
+        .root_module = compozeAbiModule(b, "compoze/examples/counter/app.zig", target, optimize),
+    });
+    test_step.dependOn(&compoze_abi_native.step);
+    const compoze_abi_wasm = b.addExecutable(.{
+        .name = "compoze_counter",
+        .root_module = compozeAbiModule(b, "compoze/examples/counter/app.zig", b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding }), optimize),
+    });
+    compoze_abi_wasm.entry = .disabled;
+    compoze_abi_wasm.rdynamic = true;
+    test_step.dependOn(&compoze_abi_wasm.step);
     test_step.dependOn(&b.addRunArtifact(core_tests).step);
     test_step.dependOn(&run_conformance.step);
 
