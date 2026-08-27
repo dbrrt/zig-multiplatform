@@ -1,0 +1,21 @@
+// HAND-WRITTEN — unlike zmp_abi.h beside it, this file is not generator
+// output. It is what makes `import LedgerCore` resolve from Swift.
+//
+// It lives next to the header on purpose, for two reasons that happen to
+// be the same reason:
+//
+//   1. Clang resolves a module map's relative header names against the
+//      map's own directory, so `header "zmp_abi.h"` only works from here.
+//   2. This exact pair of files — the header plus a module.modulemap
+//      naming it — is what `xcodebuild -create-xcframework -headers
+//      <dir>` needs in order for a static-library XCFramework to expose
+//      a `LedgerCore` Clang module to Swift.
+//
+// So one artifact serves both the host build (examples/ledger/platforms/
+// ios, compiled by `zig build swift-test` with -fmodule-map-file) and a
+// real iOS XCFramework, and the `import LedgerCore` line in the Swift
+// binding is byte-identical on both.
+module LedgerCore {
+    header "zmp_abi.h"
+    export *
+}

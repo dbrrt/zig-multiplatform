@@ -37,6 +37,10 @@ desktop:
 desktop-run:
     ./tools/zmp desktop --run
 
+# Compile the iOS Swift binding and run its console sample against the native static lib
+swift-test:
+    ./tools/zmp swift-test
+
 # Run the benchmark suite (ReleaseFast): HandleTable, EventLoop, http clients
 bench:
     ./tools/zmp bench

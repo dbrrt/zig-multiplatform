@@ -2,13 +2,36 @@
 // Kept in one file so the generator emits it once per package, not once
 // per type — the same convention the Kotlin and TS generators follow.
 
+import Foundation
 import LedgerCore
 
+/// Decodes a borrowed (pointer, length) pair from the ABI into a Swift
+/// String, copying as it goes. Every string that arrives in a callback
+/// points into memory the core owns for the duration of that callback
+/// only, so decoding here — not retaining the pointer — is the rule.
+/// Also the single place the null-pointer case is handled: lib.zig's
+/// error-path receipt carries a zero-length settlement id.
+@inline(__always)
+func zmpString(_ ptr: UnsafePointer<UInt8>?, _ len: Int) -> String {
+    guard let ptr, len > 0 else { return "" }
+    return String(decoding: UnsafeBufferPointer(start: ptr, count: len), as: UTF8.self)
+}
+
 extension String {
-    func withZmpBytes<R>(_ body: (UnsafePointer<UInt8>?, Int) -> R) -> R {
+    /// The body takes a NON-optional pointer on purpose: every pointer
+    /// parameter on the Zig side is `[*]const u8`, which is non-optional
+    /// there and gets sliced as `ptr[0..len]`, so handing across `nil`
+    /// is never valid — and `withUTF8` yields a nil `baseAddress` for the
+    /// empty string. Keeping the signature non-optional makes the
+    /// compiler reject any future variant that reintroduces that path.
+    func withZmpBytes<R>(_ body: (UnsafePointer<UInt8>, Int) -> R) -> R {
         var copy = self
         return copy.withUTF8 { buf in
-            body(buf.baseAddress, buf.count)
+            if let base = buf.baseAddress {
+                return body(base, buf.count)
+            }
+            var zero: UInt8 = 0
+            return withUnsafePointer(to: &zero) { body($0, 0) }
         }
     }
 }
@@ -26,6 +49,11 @@ extension Person {
                 return withUnsafePointer(to: &raw) { body($0) }
             }
         }
+    }
+
+    init(from raw: zmp_person) {
+        self.init(id: zmpString(raw.id_ptr, raw.id_len),
+                  displayName: zmpString(raw.display_name_ptr, raw.display_name_len))
     }
 }
 
@@ -60,7 +88,7 @@ extension Currency {
 extension Receipt {
     init(from raw: zmp_receipt) {
         self.init(
-            settlementId: String(decoding: UnsafeBufferPointer(start: raw.settlement_id_ptr, count: raw.settlement_id_len), as: UTF8.self),
+            settlementId: zmpString(raw.settlement_id_ptr, raw.settlement_id_len),
             settledAt: Date(timeIntervalSince1970: Double(raw.settled_at_unix_ms) / 1000),
             net: Money(from: raw.net)
         )
@@ -68,32 +96,54 @@ extension Receipt {
 }
 
 extension SyncEvent {
+    /// `zmp_sync_event` is deliberately NOT a C union: `by`/`amount` and
+    /// `receipt` are separate, always-present top-level fields (see the
+    /// comment on the struct in zmp_abi.h — one fixed alignment across
+    /// every target's C ABI, at the cost of some wasted space). Read
+    /// `tag` first; only the fields that variant defines are meaningful.
+    ///
+    /// Everything is decoded to Swift values here and now: `raw` and every
+    /// pointer inside it are stack-lived in the core's callback bridge.
     init(from raw: zmp_sync_event) {
         switch raw.tag {
         case ZMP_SYNC_EVENT_SETTLED:
-            self = .settled(Receipt(from: raw.data.settled))
+            self = .settled(Receipt(from: raw.receipt))
         default:
-            self = .expenseAdded(
-                by: Person(id: "", displayName: ""), // decoded from raw.data.expense_added in the real generator
-                amount: Money(from: raw.data.expense_added.amount)
-            )
+            self = .expenseAdded(by: Person(from: raw.by), amount: Money(from: raw.amount))
         }
     }
 }
 
 /// Marshals a Swift array of records into a borrowed, contiguous C array —
 /// the pattern every "list of records" parameter uses.
-func withZmpPersonArray<R>(_ people: [Person], _ body: (UnsafePointer<zmp_person>?, Int) -> R) -> Result<R, Never> {
+///
+/// The recursion is load-bearing, not style: each `Person`'s UTF-8 buffers
+/// are only valid inside its own `withZmpValue` scope, so all N scopes
+/// must still be open when the assembled array is handed across. Each
+/// level appends the *pointee* — a copy of the flat record whose interior
+/// pointers stay live precisely because every enclosing scope is open.
+func withZmpPersonArray<R>(_ people: [Person], _ body: (UnsafePointer<zmp_person>, Int) -> R) -> R {
     var raw: [zmp_person] = []
     raw.reserveCapacity(people.count)
     func fill(_ index: Int) -> R {
         if index == people.count {
-            return raw.withUnsafeBufferPointer { body($0.baseAddress, $0.count) }
+            return raw.withUnsafeBufferPointer { buf in
+                if let base = buf.baseAddress {
+                    return body(base, buf.count)
+                }
+                // Same non-null rule as withZmpBytes. Note that an empty
+                // split_among is not a *legal* call regardless: ledger.zig
+                // divides the amount by its length, so callers validate
+                // (Ledger.addExpense preconditions on it). This branch
+                // only keeps the ABI contract honest.
+                var empty = zmp_person()
+                return withUnsafePointer(to: &empty) { body($0, 0) }
+            }
         }
-        return people[index].withZmpValue { value in
-            raw.append(value)
+        return people[index].withZmpValue { valuePtr in
+            raw.append(valuePtr.pointee)
             return fill(index + 1)
         }
     }
-    return .success(fill(0))
+    return fill(0)
 }

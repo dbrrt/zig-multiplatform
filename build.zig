@@ -31,6 +31,10 @@ fn coreModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
     zmp_std: *std.Build.Module,
     api: *std.Build.Module,
     lib_root: *std.Build.Module,
+    // Returned only so a caller that needs to set a module-wide flag on
+    // the whole graph (see `setPic` and the Swift step) can reach it;
+    // nothing imports it directly.
+    abihash: *std.Build.Module,
 } {
     const zmp = b.createModule(.{
         .root_source_file = b.path("runtime/zmp.zig"),
@@ -69,7 +73,7 @@ fn coreModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
         .optimize = optimize,
     });
     lib_root.addImport("abihash", abihash);
-    return .{ .zmp = zmp, .zmp_std = zmp_std, .api = api, .lib_root = lib_root };
+    return .{ .zmp = zmp, .zmp_std = zmp_std, .api = api, .lib_root = lib_root, .abihash = abihash };
 }
 
 /// Builds `genabi` for one target. Compiling it more than once (see
@@ -170,6 +174,77 @@ pub fn build(b: *std.Build) void {
     const run_gtk = b.addRunArtifact(gtk_exe);
     const gtk_run_step = b.step("gtk-run", "Build and launch the Linux GTK4 desktop shell");
     gtk_run_step.dependOn(&run_gtk.step);
+
+    // --- Swift binding sample (examples/ledger/platforms/ios) ------------
+    // Compiles the REAL hand-written Swift binding (Sources/Ledger/*.swift)
+    // together with a console sample, and links it against the core static
+    // library — `import LedgerCore` resolves through
+    // examples/ledger/core/module.modulemap here and through the
+    // XCFramework's own module map on iOS, from the identical source line.
+    //
+    // Not SwiftPM: the package's `binaryTarget` XCFramework is
+    // Apple-platform-only and doesn't exist in this repo, and branching
+    // Package.swift for Linux would stop it describing what an iOS app
+    // actually consumes. `swiftc` directly is also the honest analogue of
+    // how the GTK shell is built — build.zig plus the platform toolchain,
+    // no second build system.
+    //
+    // Its own PIC library instance: the Swift driver links PIE
+    // executables, so the default (non-PIC) libledger_core.a fails with
+    // R_X86_64_32S relocation errors. A separate instance keeps the
+    // default lib and the C conformance test byte-identical to before, and
+    // PIC is what an iOS framework needs anyway.
+    {
+        const swift_mods = coreModules(b, target, optimize);
+        inline for (.{ swift_mods.zmp, swift_mods.zmp_std, swift_mods.api, swift_mods.lib_root, swift_mods.abihash }) |mod| {
+            mod.pic = true;
+        }
+        const swift_core_lib = b.addLibrary(.{
+            .name = "ledger_core_pic",
+            .linkage = .static,
+            .root_module = swift_mods.lib_root,
+        });
+
+        const ios = "examples/ledger/platforms/ios/";
+        // -swift-version 5, deliberately: Swift 6's strict concurrency
+        // checking rejects the Unmanaged/@convention(c) trampolines the C
+        // ABI requires, and 5 is the language mode Package.swift's
+        // swift-tools-version:5.9 gives the real iOS build — so this
+        // checks the binding under the same rules Xcode would.
+        const swiftc = b.addSystemCommand(&.{ "swiftc", "-swift-version", "5" });
+        swiftc.addArg("-Xcc");
+        swiftc.addPrefixedFileArg("-fmodule-map-file=", b.path("examples/ledger/core/module.modulemap"));
+        swiftc.addArg("-Xcc");
+        swiftc.addPrefixedDirectoryArg("-I", b.path("examples/ledger/core"));
+        swiftc.addFileArg(b.path(ios ++ "Sources/Ledger/Ledger.swift"));
+        swiftc.addFileArg(b.path(ios ++ "Sources/Ledger/Marshal.swift"));
+        swiftc.addFileArg(b.path(ios ++ "Sources/Ledger/Runtime.swift"));
+        swiftc.addFileArg(b.path(ios ++ "Sample/Console/Verify.swift"));
+        swiftc.addFileArg(swift_core_lib.getEmittedBin());
+        swiftc.addArg("-o");
+        const swift_bin = swiftc.addOutputFileArg("ledger-swift-sample");
+
+        const install_swift = b.addInstallFileWithDir(swift_bin, .{ .custom = "swift" }, "ledger-swift-sample");
+        const swift_sample_step = b.step("swift-sample", "Compile the iOS Swift binding + console sample against the core static lib (requires swiftc)");
+        swift_sample_step.dependOn(&install_swift.step);
+
+        // The SwiftUI sample can't be *compiled* anywhere in this repo —
+        // `import SwiftUI` needs the Apple SDK — but it can be parsed, and
+        // that is enough to keep it from rotting into syntax errors
+        // unnoticed. Syntax only: no type checking, no SDK.
+        const swift_parse = b.addSystemCommand(&.{ "swiftc", "-parse", "-swift-version", "5" });
+        swift_parse.addFileArg(b.path(ios ++ "Sample/App/LedgerApp.swift"));
+        swift_parse.addFileArg(b.path(ios ++ "Sample/App/ContentView.swift"));
+        swift_parse.addFileArg(b.path(ios ++ "Sample/App/LedgerViewModel.swift"));
+        swift_sample_step.dependOn(&swift_parse.step);
+
+        // Step.Run.create rather than addSystemCommand: argv[0] is the
+        // swiftc-produced binary itself, which only exists as a lazy path.
+        const run_swift = std.Build.Step.Run.create(b, "run ledger-swift-sample");
+        run_swift.addFileArg(swift_bin);
+        const swift_test_step = b.step("swift-test", "Run the Swift console sample: the binding's marshaling exercised against the real core");
+        swift_test_step.dependOn(&run_swift.step);
+    }
 
     // --- benchmarks (Phase 6's "measured, not projected") ---
     // Always ReleaseFast regardless of -Doptimize: benchmarking a Debug

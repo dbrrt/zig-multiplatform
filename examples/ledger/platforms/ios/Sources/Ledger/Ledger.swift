@@ -72,18 +72,36 @@ public final class Ledger: @unchecked Sendable {
         zmp_ledger_release(handle)
     }
 
+    /// Borrowed for the duration of the call, like every other record
+    /// parameter — the core copies what it keeps.
+    ///
+    /// It did not always: `ledger.zig`'s `addPerson` used to store the
+    /// caller's slices, so passing a `withUTF8` buffer (valid only inside
+    /// its closure) left it holding dangling pointers and the person
+    /// silently unfindable one call later. That was found from here, by
+    /// Sample/Console/Verify.swift, and fixed in the core — ledger.zig now
+    /// dupes, and has a test that fails if it stops.
     public func addPerson(_ person: Person) throws {
         try LedgerError.check(person.withZmpValue { zmp_ledger_add_person(handle, $0) })
     }
 
+    /// The error code comes back *out* of the marshaling closures and is
+    /// checked here: `withZmpPersonArray`'s body is non-throwing (it has
+    /// to be — it runs inside N nested `withUTF8` scopes), so throwing
+    /// from in there isn't an option.
     public func addExpense(paidBy: Person, amount: Money, splitAmong: [Person]) throws {
-        try withZmpPersonArray(splitAmong) { ptr, len in
+        // ledger.zig computes each share as `@divTrunc(cents, len)`, so an
+        // empty list is a division by zero — a core panic, not a
+        // LedgerError. Callers validate; this is the backstop.
+        precondition(!splitAmong.isEmpty, "splitAmong must not be empty: the core divides the amount by its length")
+        let code = withZmpPersonArray(splitAmong) { ptr, len in
             paidBy.withZmpValue { paidByPtr in
                 amount.withZmpValue { amountPtr in
-                    LedgerError.check(zmp_ledger_add_expense(handle, paidByPtr, amountPtr, ptr, len))
+                    zmp_ledger_add_expense(handle, paidByPtr, amountPtr, ptr, len)
                 }
             }
-        }.get()
+        }
+        try LedgerError.check(code)
     }
 
     public func balance(of person: Person) throws -> Money {
@@ -92,25 +110,58 @@ public final class Ledger: @unchecked Sendable {
         return Money(from: out)
     }
 
+    /// The 1:1 mapping of `zmp_ledger_settle`: returns immediately, and
+    /// `completion` fires later from inside `zmp_run_event_loop()` — so
+    /// something must be pumping it (see `LedgerRuntime`).
+    ///
+    /// The completion runs on whatever thread pumps the loop, and — this
+    /// is the part that bites — *while the core still holds this handle's
+    /// lock*: ledger.zig's settle task locks the guard for its whole body
+    /// and resolves the future inside it, and zmp.Future.resolve fires
+    /// waiters inline. So: resume or publish only. Calling any
+    /// `zmp_ledger_*` for this handle from in here self-deadlocks.
+    ///
+    /// One hole the ABI leaves open, documented rather than worked around:
+    /// `zmp_ledger_settle` returns `void` and silently does nothing if the
+    /// handle is stale (lib.zig `orelse return`), in which case
+    /// `completion` never fires at all.
+    public func settle(completion: @escaping (Result<Receipt, Error>) -> Void) {
+        let box = CompletionBox(completion)
+        zmp_ledger_settle(handle, { errCode, receiptPtr, ctxPtr in
+            let box = Unmanaged<CompletionBox>.fromOpaque(ctxPtr!).takeRetainedValue()
+            if errCode == ZMP_LEDGER_OK, let receiptPtr {
+                box.completion(.success(Receipt(from: receiptPtr.pointee)))
+            } else {
+                box.completion(.failure(LedgerError.from(errCode)))
+            }
+        }, Unmanaged.passRetained(box).toOpaque())
+    }
+
     /// One `zmp.Future(LedgerError!Receipt)` in Zig becomes ordinary
     /// structured-concurrency Swift — no manual continuation bookkeeping
     /// leaks into app code.
+    ///
+    /// REQUIRES a running pump (`LedgerRuntime.shared.start()`), since the
+    /// completion above only fires from inside `zmp_run_event_loop()`.
+    /// Without one this never resumes.
     public func settle() async throws -> Receipt {
-        try await withCheckedThrowingContinuation { continuation in
-            let ctx = CompletionBox(continuation)
-            zmp_ledger_settle(handle, { errCode, receiptPtr, ctxPtr in
-                let box = Unmanaged<CompletionBox>.fromOpaque(ctxPtr!).takeRetainedValue()
-                if let error = try? LedgerError.check(errCode) {
-                    box.continuation.resume(returning: Receipt(from: receiptPtr!.pointee))
-                } else {
-                    box.continuation.resume(throwing: LedgerError.from(errCode))
-                }
-            }, Unmanaged.passRetained(ctx).toOpaque())
+        LedgerRuntime.warnIfNotPumping()
+        return try await withCheckedThrowingContinuation { continuation in
+            settle { continuation.resume(with: $0) }
         }
     }
 
     /// Generated as a plain closure parameter; the trampoline in
     /// `ListenerBox` is what actually crosses the C boundary.
+    ///
+    /// The listener fires *synchronously, inside the call that caused the
+    /// event, while the core holds this handle's lock* (lib.zig locks the
+    /// handle for the whole exported call and ledger.zig fires listeners
+    /// from within `addExpense`). The lock is not recursive, so calling
+    /// back into this handle — `balance(of:)` to refresh a view, say —
+    /// deadlocks the calling thread against itself. Publish the event and
+    /// do any re-entrant work on a later turn; see the sample's view
+    /// model (`Task { @MainActor in ... }`) and the iOS README.
     public func onSync(_ listener: @escaping (SyncEvent) -> Void) {
         box.listener = listener
         zmp_ledger_set_listener(handle, ListenerBox.trampoline, Unmanaged.passUnretained(box).toOpaque())
@@ -127,9 +178,12 @@ private final class ListenerBox {
     }
 }
 
+/// Carries a plain closure, not a `CheckedContinuation`: keeping the
+/// continuation out of the C trampoline is what lets the callback form be
+/// used directly (and tested without a pump).
 private final class CompletionBox {
-    let continuation: CheckedContinuation<Receipt, Error>
-    init(_ c: CheckedContinuation<Receipt, Error>) { self.continuation = c }
+    let completion: (Result<Receipt, Error>) -> Void
+    init(_ completion: @escaping (Result<Receipt, Error>) -> Void) { self.completion = completion }
 }
 
 extension LedgerError {
@@ -142,7 +196,10 @@ extension LedgerError {
         case ZMP_LEDGER_ERR_CURRENCY_MISMATCH: return .currencyMismatch
         case ZMP_LEDGER_ERR_INSUFFICIENT_FUNDS: return .insufficientFunds
         case ZMP_LEDGER_ERR_ALREADY_SETTLED: return .alreadySettled
-        default: return .unexpected(code: code.rawValue)
+        // truncatingIfNeeded, not a plain init: Clang imports a C enum's
+        // rawValue as UInt32 on some platforms and Int32 on others, and
+        // this compiles either way.
+        default: return .unexpected(code: Int32(truncatingIfNeeded: code.rawValue))
         }
     }
 }

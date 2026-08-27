@@ -49,6 +49,12 @@ zmp — Zig Multiplatform CLI
                          consuming the host static lib through zmp_abi.h) —
                          needs gtk4 dev headers (Debian/Ubuntu: libgtk-4-dev)
   zmp desktop --run      Same, then launch it
+  zmp swift-test         Compile the hand-written Swift binding (examples/
+                         ledger/platforms/ios/Sources/Ledger) with swiftc and
+                         run a console sample against the real static lib —
+                         the same operation sequence conformance.c runs,
+                         driven from Swift instead of C. Needs a Swift
+                         toolchain; skipped in `zmp ci` when absent
   zmp init <name> <dir>  Scaffold a standalone ZMP project (the "Counter"
                          starter domain) at <dir> — vendors the current
                          runtime/zmp-std/genabi, builds and tests on its
@@ -153,6 +159,15 @@ case "$cmd" in
       *) echo "usage: zmp package web   (ios/android need Xcode/the Android SDK, unavailable here)"; exit 1 ;;
     esac
     ;;
+  swift-test)
+    if ! command -v swiftc >/dev/null 2>&1; then
+      echo "error: swiftc not found — install a Swift toolchain first" >&2
+      echo "       (Homebrew on Linux: brew install swift; macOS: Xcode;" >&2
+      echo "        or the swift.org Ubuntu tarball)" >&2
+      exit 1
+    fi
+    zig build swift-test
+    ;;
   bindings-wasm32)
     zig build bindings-wasm32
     node tools/genabi/run-wasm32.mjs tools/genabi/sample-output.wasm32.json
@@ -245,6 +260,13 @@ case "$cmd" in
       "$0" desktop
     else
       echo "skipped: gtk4 not found via pkg-config (install libgtk-4-dev to include this step)"
+    fi
+
+    step "swift-test (the iOS Swift binding compiled + run against the native static lib — skipped when swiftc is absent)"
+    if command -v swiftc >/dev/null 2>&1; then
+      "$0" swift-test
+    else
+      echo "skipped: swiftc not found (install a Swift toolchain to include this step)"
     fi
 
     step "package web (npm pack -> install into a disposable project -> run)"

@@ -12,7 +12,7 @@ still roadmap — so nothing here reads as more finished than it is.
 Run it yourself:
 
 ```
-./tools/zmp test               # 108 unit tests + the native conformance test below, all in one step
+./tools/zmp test               # 109 unit tests + the native conformance test below, all in one step
 ./tools/zmp ci                  # the FULL verification sweep, one command — see the bullet below
 ./tools/zmp build             # host-native static lib: zig-out/lib/libledger_core.a
 ./tools/zmp matrix            # cross-compiles the core for EVERY platform/arch row:
@@ -26,6 +26,9 @@ Run it yourself:
 ./tools/zmp desktop           # Linux GTK4 desktop shell over the SAME native static lib, through
                               # zmp_abi.h — the native callback path driven from a real GUI event
                               # loop (needs libgtk-4-dev; `--run` to launch it)
+./tools/zmp swift-test        # compiles the hand-written Swift binding with swiftc and runs a
+                              # console sample against the SAME native static lib — the operation
+                              # sequence conformance.c runs, driven from Swift (needs a Swift toolchain)
 ./tools/zmp bindings          # comptime-reflects api.zig -> zmp.abi.json (host wire layout)
 ./tools/zmp bindings-wasm32   # the SAME reflection, but run as wasm32-wasi (Node WASI) so the
                               # wire offsets are correct for the actual wasm32 target — see §3.1a
@@ -99,6 +102,39 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   fix (§4.1 restated precisely): **records cross by const pointer, and
   the handle is a bare `u64`**, never a struct passed by value. See the
   comment on `zmp_handle` in `zmp_abi.h`.
+* **`examples/ledger/platforms/ios/Sources/Ledger/{Ledger,Marshal,Runtime}.swift`**
+  — the hand-written Swift binding, now compiled by `swiftc` and executed
+  against the real native static library on the host
+  (`./tools/zmp swift-test`), with `Sample/Console/Verify.swift` asserting
+  the same sequence and the same numbers `conformance.c` does. This
+  section's whole style is claims tied to a step that runs, so: a
+  compiler had never seen this file before, and it did not compile. What
+  the compiler and the sample caught, all of it real:
+  `Marshal.swift` decoded a `zmp_sync_event.data` member that does not
+  exist (the struct is deliberately flat) and fabricated an empty
+  `Person` instead of decoding one; `withZmpPersonArray` appended an
+  `UnsafePointer` into a `[zmp_person]` and wrapped its result in
+  `Result<R, Never>`; `addExpense` called a throwing function without
+  `try` inside a non-throwing closure; `settle()`'s `if let error = try?`
+  bound `Void` and inverted its own success test; `Marshal.swift` used
+  `Date` without importing Foundation; `Package.swift` compiled
+  `Generated/`, which redefines every type in the module; and **nothing
+  pumped the event loop**, so `await settle()` could never resume.
+  The deepest one was in the **core**, not the binding, and no previous
+  host could hit it: `ledger.zig`'s `addPerson` stored the record's slices
+  without duping them (unlike `init`, which dupes `group_name`), so a
+  Swift `withUTF8` buffer — valid only inside its closure — left the core
+  holding dangling pointers and the person silently unfindable one call
+  later. `conformance.c` passes string literals and the GTK shell keeps
+  its own heap roster, so both were accidentally safe, which is precisely
+  why it survived this long: it takes a host whose natural string idiom is
+  a *scoped* buffer to expose it. `addPerson` now copies, like `init`
+  always did, and `ledger.zig` carries a test that reuses the caller's
+  buffer immediately after the call — verified to fail against the old
+  borrowing version. Verifying this on
+  linux-x86_64 is meaningful for iOS-arm64 because the host wire layout
+  *is* the 64-bit layout (a `Person` is 32 bytes on both; only wasm32
+  differs) — see the matrix comment in `build.zig`.
 * **`examples/ledger/platforms/linux-gtk/main.c`** — the GTK4 desktop
   shell, and the second host to catch a real ABI-level bug. Being the
   first host whose event listener wants to *query* the core (refresh the
@@ -1010,19 +1046,36 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   method *bodies* that need marshaling are `fatalError`/`TODO`-stubbed
   with a pointer to the hand-authored file's working implementation of
   the same call, rather than guessed at and left silently wrong the way
-  gen-ts's first draft briefly was — this sandbox has no Xcode or
-  Android SDK/NDK to compile or run generated marshaling code against,
-  so there's no compiler here to catch that class of bug the way
-  gen-ts's own test did. Completing the marshaling bodies for real is
-  Phase 2+ scope.
-* **`examples/ledger/platforms/ios/Sources/Ledger/{Ledger,Marshal}.swift`**
-  and **`.../android/.../Ledger.kt` + `ledger_jni.c`** — the
-  hand-written files the generators above are matched against; these
-  are what a completed gen-swift/gen-kotlin needs to reproduce
-  mechanically. Updated to match the corrected pointer-passing ABI.
-  (The *core* they all bind against does cross-compile for iOS/Android —
-  see `zig build matrix`; it's the Swift/Kotlin/JNI shell that can't be
-  exercised without the platform toolchains.)
+  gen-ts's first draft briefly was. Completing the marshaling bodies for
+  real is Phase 2+ scope. Note that there *is* now a Swift compiler in
+  play for the **hand-written** binding (`./tools/zmp swift-test`, which
+  found seven real bugs in it) — so the gap here is genuinely the
+  generator's stubbed bodies, not a missing toolchain. Kotlin/JNI still
+  has neither. `Generated/` is also `exclude:`d from the Swift package:
+  it redefines every type the hand-written binding defines, so compiling
+  both together fails on duplicate definitions.
+* **`examples/ledger/platforms/android/.../Ledger.kt` + `ledger_jni.c`** —
+  the hand-written files gen-kotlin is matched against; what a completed
+  generator needs to reproduce mechanically. Updated to match the
+  corrected pointer-passing ABI, but never compiled: there's no Android
+  SDK/NDK here. (The *core* it binds against does cross-compile for
+  Android — see `zig build matrix`; it's the Kotlin/JNI shell that can't
+  be exercised.) Its Swift counterpart used to sit in this bullet and has
+  moved to "What's real" above, since `zmp swift-test` now compiles and
+  runs it.
+* **`examples/ledger/platforms/ios/Sample/App/{LedgerApp,ContentView,LedgerViewModel}.swift`**
+  — the SwiftUI sample app: the same five panes as the GTK4 desktop shell
+  (people, add-expense form, balances, settle, activity log), including
+  the deferred-refresh pattern that keeps the sync-event listener from
+  re-entering the handle under its own lock. `import SwiftUI` needs the
+  Apple SDK, so unlike the binding underneath it this is never compiled —
+  `zig build swift-sample` does run `swiftc -parse` over it, which catches
+  syntax rot and proves nothing else (no type checking, no SDK). Also
+  illustrative for the same reason: `Package.swift`'s
+  `LedgerCore.xcframework` `binaryTarget` (nothing here produces an
+  XCFramework — `xcodebuild` is a Mac step) and running on a device or
+  simulator. `examples/ledger/platforms/ios/README.md` says exactly which
+  is which.
 * **`examples/ledger/platforms/web/src/ledger.ts`** (the original,
   hand-written file, distinct from `src/generated/ledger.generated.ts`)
   — kept as a second illustrative reference; its marshaling internals
@@ -1128,9 +1181,15 @@ examples/ledger/
   core/                  the shared core: api.zig (IDL-as-Zig), ledger.zig (logic),
                          lib.zig (C ABI impl), wire.zig (C ABI wire types, genabi reflects
                          these for real byte layout), zmp_abi.h (C header),
+                         module.modulemap (hand-written; makes `import LedgerCore`
+                         resolve for Swift, here and in an XCFramework),
                          conformance.c (native C ABI conformance test)
   platforms/
-    ios/                 hand-written Ledger.swift/Marshal.swift + Generated/ (gen-swift output)
+    ios/                 REAL: the hand-written Swift binding (Sources/Ledger/{Ledger,Marshal,
+                         Runtime}.swift) compiled with swiftc and run against the host static lib
+                         (`zmp swift-test`) via Sample/Console/Verify.swift, the Swift counterpart
+                         of conformance.c + Sample/App/ (illustrative SwiftUI, GTK-shell parity)
+                         + Generated/ (gen-swift output, excluded from the build) — see its README
     android/              hand-written Ledger.kt/ledger_jni.c + Generated/ (gen-kotlin output)
     web/                 hand-written ledger.ts + src/generated/ (gen-ts output, REAL + tested) +
                          ledger_core.wasm + test/run.mjs (hand-written harness) +
@@ -1155,7 +1214,8 @@ tools/
   package/web.sh         assembles, packs, installs, and verifies a real npm package
   zmp                    the CLI (a thin wrapper over `zig build` steps + the generators)
 build.zig                wires it all: `test` (includes conformance) / `matrix` / `wasm` /
-                         `bindings` / `bindings-wasm32` / `conformance` / `gtk` (+ `gtk-run`) / `store-probe-wasm` /
+                         `bindings` / `bindings-wasm32` / `conformance` / `gtk` (+ `gtk-run`) /
+                         `swift-sample` (+ `swift-test`) / `store-probe-wasm` /
                          `wasi-store-probe` / `log-probe-wasm`; also publishes the `zmp`/`zmp_std`
                          modules via b.addModule for `zmp init --dep` consumers
 build.zig.zon            makes this repo a real, fetchable Zig package (name .zmp, a real semver,
