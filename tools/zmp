@@ -45,6 +45,10 @@ zmp — Zig Multiplatform CLI
   zmp conformance        Build & run the native C ABI conformance test — the
                          same operation sequence generated.test.mjs runs
                          against wasm, run here against the host static lib
+  zmp desktop            Build the Linux GTK4 desktop shell (a real GUI app
+                         consuming the host static lib through zmp_abi.h) —
+                         needs gtk4 dev headers (Debian/Ubuntu: libgtk-4-dev)
+  zmp desktop --run      Same, then launch it
   zmp init <name> <dir>  Scaffold a standalone ZMP project (the "Counter"
                          starter domain) at <dir> — vendors the current
                          runtime/zmp-std/genabi, builds and tests on its
@@ -99,6 +103,26 @@ case "$cmd" in
     ;;
   conformance)
     zig build conformance
+    ;;
+  desktop)
+    # Homebrew-on-Linux keeps its .pc files outside pkg-config's default
+    # search path, so a brew-provided gtk4 is invisible without this;
+    # an apt-provided one is found either way. Harmless when absent.
+    if command -v brew >/dev/null 2>&1; then
+      brew_prefix="$(brew --prefix)"
+      export PKG_CONFIG_PATH="${brew_prefix}/lib/pkgconfig:${brew_prefix}/share/pkgconfig${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
+    fi
+    if ! pkg-config --exists gtk4 2>/dev/null; then
+      echo "error: gtk4 not found via pkg-config — install the GTK4 dev headers first" >&2
+      echo "       (Debian/Ubuntu: sudo apt install libgtk-4-dev)" >&2
+      exit 1
+    fi
+    if [[ "${2:-}" == "--run" ]]; then
+      zig build gtk-run
+    else
+      zig build gtk
+      echo "desktop artifact: zig-out/desktop/ledger-gtk  (launch: zmp desktop --run)"
+    fi
     ;;
   bench)
     zig build bench
@@ -215,6 +239,13 @@ case "$cmd" in
     step "gen all + the generated-binding test (proves the GENERATED TS binding, not just the hand-written one)"
     "$0" gen all
     node examples/ledger/platforms/web/test/generated.test.mjs
+
+    step "desktop (Linux GTK4 shell, compile-only — skipped when gtk4 headers are absent)"
+    if pkg-config --exists gtk4 2>/dev/null; then
+      "$0" desktop
+    else
+      echo "skipped: gtk4 not found via pkg-config (install libgtk-4-dev to include this step)"
+    fi
 
     step "package web (npm pack -> install into a disposable project -> run)"
     "$0" package web

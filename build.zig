@@ -146,6 +146,31 @@ pub fn build(b: *std.Build) void {
     const conformance_step = b.step("conformance", "Run the native C ABI conformance test against the host static library");
     conformance_step.dependOn(&run_conformance.step);
 
+    // --- Linux GTK4 desktop shell (examples/ledger/platforms/linux-gtk) ---
+    // The same shape as the conformance module above — a C host consuming
+    // the host static lib through zmp_abi.h — but a real GUI application:
+    // GTK4 from the system (pkg-config), so it needs libgtk-4-dev
+    // installed. Deliberately NOT in the default install or the test
+    // step: build-graph laziness means pkg-config only runs when the
+    // `gtk` step itself is requested, keeping every other step working
+    // on machines without GTK headers.
+    const gtk_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+    gtk_mod.addCSourceFile(.{ .file = b.path("examples/ledger/platforms/linux-gtk/main.c"), .flags = &.{"-std=c11"} });
+    gtk_mod.addIncludePath(b.path("examples/ledger/core"));
+    gtk_mod.linkLibrary(core_lib);
+    // pkg-config resolves gtk4's whole flag closure (glib, cairo, pango
+    // include dirs) — the raw-path fallback below it can't; tools/zmp's
+    // `desktop` case pre-checks `pkg-config --exists gtk4` so a missing
+    // dev package fails with instructions instead of a linker error.
+    gtk_mod.linkSystemLibrary("gtk4", .{});
+    const gtk_exe = b.addExecutable(.{ .name = "ledger-gtk", .root_module = gtk_mod });
+    const install_gtk = b.addInstallArtifact(gtk_exe, .{ .dest_dir = .{ .override = .{ .custom = "desktop" } } });
+    const gtk_step = b.step("gtk", "Build the Linux GTK4 desktop shell (requires gtk4 via pkg-config)");
+    gtk_step.dependOn(&install_gtk.step);
+    const run_gtk = b.addRunArtifact(gtk_exe);
+    const gtk_run_step = b.step("gtk-run", "Build and launch the Linux GTK4 desktop shell");
+    gtk_run_step.dependOn(&run_gtk.step);
+
     // --- benchmarks (Phase 6's "measured, not projected") ---
     // Always ReleaseFast regardless of -Doptimize: benchmarking a Debug
     // build measures safety checks and unoptimized code, not the

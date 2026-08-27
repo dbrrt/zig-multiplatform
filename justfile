@@ -29,6 +29,14 @@ wasm:
 conformance:
     ./tools/zmp conformance
 
+# Build the Linux GTK4 desktop shell (needs libgtk-4-dev)
+desktop:
+    ./tools/zmp desktop
+
+# Build and launch the Linux GTK4 desktop shell
+desktop-run:
+    ./tools/zmp desktop --run
+
 # Run the benchmark suite (ReleaseFast): HandleTable, EventLoop, http clients
 bench:
     ./tools/zmp bench

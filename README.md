@@ -23,6 +23,9 @@ Run it yourself:
 ./tools/zmp conformance        # a real C program exercising the native static lib through the
                               # actual C ABI — the same operations generated.test.mjs runs against
                               # wasm, proving §1's "one binary semantics everywhere" for real
+./tools/zmp desktop           # Linux GTK4 desktop shell over the SAME native static lib, through
+                              # zmp_abi.h — the native callback path driven from a real GUI event
+                              # loop (needs libgtk-4-dev; `--run` to launch it)
 ./tools/zmp bindings          # comptime-reflects api.zig -> zmp.abi.json (host wire layout)
 ./tools/zmp bindings-wasm32   # the SAME reflection, but run as wasm32-wasi (Node WASI) so the
                               # wire offsets are correct for the actual wasm32 target — see §3.1a
@@ -96,6 +99,20 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   fix (§4.1 restated precisely): **records cross by const pointer, and
   the handle is a bare `u64`**, never a struct passed by value. See the
   comment on `zmp_handle` in `zmp_abi.h`.
+* **`examples/ledger/platforms/linux-gtk/main.c`** — the GTK4 desktop
+  shell, and the second host to catch a real ABI-level bug. Being the
+  first host whose event listener wants to *query* the core (refresh the
+  balances a sync event just changed), it deadlocked instantly: lib.zig
+  holds the handle's non-recursive lock across the whole exported call,
+  and fires listeners inside that critical section, so a
+  `zmp_ledger_balance_of()` from inside a listener blocks on the lock
+  its own caller holds. **A sync-event listener must not call back into
+  the same handle**; the shell defers its refresh with `g_idle_add` so
+  it runs after the call returns. Neither prior host could hit this —
+  `conformance.c`'s listener only prints, and the web host polls the
+  event queue instead of using callbacks — and any future Swift/Kotlin
+  binding whose listener updates a view from core state will hit it
+  first thing.
 * **`zmp-std/{time/,serde/,store/,log/,task/,crypto/,http/}`** — seven of
   the eight §6 modules, one directory per module so per-platform backends
   stay inside the module that needs them. `time` reads its clock through
@@ -1118,6 +1135,9 @@ examples/ledger/
     web/                 hand-written ledger.ts + src/generated/ (gen-ts output, REAL + tested) +
                          ledger_core.wasm + test/run.mjs (hand-written harness) +
                          test/generated.test.mjs (tests the GENERATED binding)
+    linux-gtk/           REAL: a GTK4 desktop app (main.c) over the host static lib through
+                         zmp_abi.h — the native function-pointer callback path from a real GUI
+                         event loop (`zmp desktop`; needs libgtk-4-dev, see its README)
 tools/
   genabi/main.zig        comptime-reflects an api + wire module into zmp.abi.json
   genabi/abihash.zig     comptime structural fingerprint shared by genabi (abi_hash) and lib.zig (zmp_abi_hash())
@@ -1135,7 +1155,7 @@ tools/
   package/web.sh         assembles, packs, installs, and verifies a real npm package
   zmp                    the CLI (a thin wrapper over `zig build` steps + the generators)
 build.zig                wires it all: `test` (includes conformance) / `matrix` / `wasm` /
-                         `bindings` / `bindings-wasm32` / `conformance` / `store-probe-wasm` /
+                         `bindings` / `bindings-wasm32` / `conformance` / `gtk` (+ `gtk-run`) / `store-probe-wasm` /
                          `wasi-store-probe` / `log-probe-wasm`; also publishes the `zmp`/`zmp_std`
                          modules via b.addModule for `zmp init --dep` consumers
 build.zig.zon            makes this repo a real, fetchable Zig package (name .zmp, a real semver,
