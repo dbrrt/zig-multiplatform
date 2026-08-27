@@ -51,18 +51,30 @@ synchronous FIFO event loop: if the runtime grows a threaded reactor
 backend (roadmap Phase 2/3), completion delivery moves off this thread
 and the callbacks in `main.c` must start marshaling.
 
-## Do not re-enter a handle from its own listener
+## Do not re-enter a handle from a callback
 
 `lib.zig` takes the handle's lock for the duration of every exported
-call and fires sync-event listeners *inside* that critical section. The
-lock is not recursive, so calling any `zmp_ledger_*` function for the
-same handle from inside a listener deadlocks the UI thread on a lock its
-own caller is holding. This shell hit it immediately — the natural
-reaction to `expense_added` is to re-read the balances — and the fix is
-to defer that work out of the callback: `on_sync_event` appends to the
-activity log inline (pure GTK, safe) and schedules
-`refresh_balances` with `g_idle_add`, which runs on the next main-loop
-iteration, after the call that fired the event has returned.
+call and fires callbacks *inside* that critical section. The lock is not
+recursive, so calling any `zmp_ledger_*` function for the same handle
+from inside a callback deadlocks the UI thread on a lock its own caller
+is holding. This shell hit it immediately — the natural reaction to
+`expense_added` is to re-read the balances — and the fix is to defer that
+work out of the callback: `on_sync_event` appends to the activity log
+inline (pure GTK, safe) and schedules `refresh_balances` with
+`g_idle_add`, which runs on the next main-loop iteration, after the call
+that fired the event has returned.
+
+This is true of **both** callback kinds, which matters because the second
+one is easy to miss:
+
+- **Sync-event listeners** — `ledger.zig`'s `addExpense` invokes the
+  listener before returning, still holding the lock.
+- **Settle completions** — `ledger.zig`'s settle task locks the guard for
+  its whole body and calls `future.resolve(receipt)` inside it, and
+  `zmp.Future.resolve` fires its waiters *inline*, so `on_settle_done`
+  runs under the lock too. It is correct here only because it touches
+  nothing but widgets; adding a `zmp_ledger_balance_of` to refresh the
+  balances from the receipt would deadlock exactly like the listener did.
 
 Strings inside callback structs are stack-lived in the core's bridge —
 `main.c` formats (copies) them before returning, never stores the

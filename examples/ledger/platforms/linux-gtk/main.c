@@ -35,9 +35,13 @@
  * shell just reports it at startup. */
 extern uint64_t zmp_abi_hash(void);
 
-/* Person strings must outlive every call that passes them: the core
- * retains what add_person hands it, and there is no "list people" ABI
- * call anyway — the app owns the roster. Heap copies, freed at exit. */
+/* The app owns the roster because there is no "list people" ABI call and
+ * the UI needs one anyway (the people list, the payer dropdown, the split
+ * checkboxes, iterating balances). The core copies the strings it keeps,
+ * so these heap copies are for the app's own use, not to satisfy a borrow
+ * — which is why the GTK shell never noticed that ledger.zig's addPerson
+ * used to store the caller's pointers instead of duping them. Swift did:
+ * see examples/ledger/platforms/ios. Freed at exit. */
 typedef struct {
     char *id;
     char *name;
@@ -176,7 +180,12 @@ static void on_sync_event(const zmp_sync_event *event, void *ctx) {
 }
 
 /* Delivered from inside zmp_run_event_loop() by the pump below — GTK
- * main thread, one tick after the Settle click at the latest. */
+ * main thread, one tick after the Settle click at the latest.
+ *
+ * Also runs with the handle's lock held (ledger.zig's settle task holds
+ * the guard across future.resolve, and zmp.Future.resolve fires waiters
+ * inline), so the same rule as on_sync_event applies: widgets only, no
+ * zmp_ledger_* call for this handle from in here. */
 static void on_settle_done(zmp_ledger_error err, const zmp_receipt *receipt, void *ctx) {
     App *app = ctx;
     /* Re-enable so a second click can demonstrate the AlreadySettled path. */

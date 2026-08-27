@@ -91,7 +91,7 @@ export const platformTabs: PlatformTab[] = [
     build: 'zig build test     # native — the fully-tested row',
     code: cSample,
     lang: 'C',
-    status: 'Everything tested in this repo runs here: raw syscalls (no libc), epoll reactor, async HTTP, the full 108-test suite.',
+    status: 'Everything tested in this repo runs here: raw syscalls (no libc), epoll reactor, async HTTP, the full 109-test suite.',
   },
   {
     id: 'macos',
@@ -121,7 +121,7 @@ export const howItWorks = [
 ];
 
 export const works = [
-  'Runtime core — generation-checked handles, event loop, futures. 108 tests.',
+  'Runtime core — generation-checked handles, event loop, futures. 109 tests across runtime, zmp-std, and the example core.',
   'Cross-compilation to all 10 targets, verified in one command: zmp ci.',
   'Generated TypeScript binding, tested against the real compiled wasm.',
   'Standard library — time, log, serde, store, task, crypto, http (incl. non-blocking async on Linux).',

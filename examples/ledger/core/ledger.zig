@@ -29,14 +29,39 @@ pub const Ledger = struct {
     }
 
     pub fn deinit(self: *Ledger) void {
+        // Frees the copies addPerson made. `balances[i].person_id` aliases
+        // `people[i].id`, so it is freed here exactly once, via people.
+        for (self.people.items) |p| {
+            self.alloc.free(p.id);
+            self.alloc.free(p.display_name);
+        }
         self.people.deinit(self.alloc);
         self.balances.deinit(self.alloc);
         self.alloc.free(self.group_name);
     }
 
+    /// Copies the person's strings, like `init` does with `group_name`.
+    ///
+    /// This is the one call whose record outlives it — the roster and the
+    /// balances entry both keep it — so borrowing the caller's bytes would
+    /// mean holding pointers into memory the caller is free to reuse the
+    /// moment this returns. `zmp_abi.h` says records copy; this is the one
+    /// place that was taking the caller's word for their lifetime instead.
+    ///
+    /// Found from Swift, where the natural way to hand a String across the
+    /// ABI is `withUTF8`, whose buffer is valid only inside its closure:
+    /// the person went in, `addPerson` returned ok, and the next
+    /// `balanceOf` couldn't find them. C callers passing string literals
+    /// (conformance.c) and hosts keeping their own roster alive (the GTK
+    /// shell) never saw it.
     pub fn addPerson(self: *Ledger, person: api.Person) !void {
-        try self.people.append(self.alloc, person);
-        try self.balances.append(self.alloc, .{ .person_id = person.id, .cents = 0 });
+        const id = try self.alloc.dupe(u8, person.id);
+        errdefer self.alloc.free(id);
+        const display_name = try self.alloc.dupe(u8, person.display_name);
+        errdefer self.alloc.free(display_name);
+        try self.people.append(self.alloc, .{ .id = id, .display_name = display_name });
+        errdefer _ = self.people.pop();
+        try self.balances.append(self.alloc, .{ .person_id = id, .cents = 0 });
     }
 
     pub fn addExpense(
@@ -151,6 +176,28 @@ pub const Ledger = struct {
 };
 
 const testing = std.testing;
+
+test "addPerson copies the caller's strings instead of borrowing them" {
+    // The roster outlives the call, so the caller must be free to reuse
+    // its buffer the instant addPerson returns. Before addPerson duped,
+    // this test found the person unknown (or read scribbled bytes): the
+    // stored slice still pointed at `buf`. A Swift host hits this
+    // immediately, because `String.withUTF8`'s buffer is valid only
+    // inside its closure — see examples/ledger/platforms/ios.
+    var l = try Ledger.init(testing.allocator, "trip");
+    defer l.deinit();
+
+    var buf = "alice".*;
+    var name_buf = "Alice".*;
+    try l.addPerson(.{ .id = &buf, .display_name = &name_buf });
+    @memset(&buf, 'x');
+    @memset(&name_buf, 'x');
+
+    const balance = try l.balanceOf(.{ .id = "alice", .display_name = "Alice" });
+    try testing.expectEqual(@as(i64, 0), balance.cents);
+    try testing.expectEqualStrings("alice", l.people.items[0].id);
+    try testing.expectEqualStrings("Alice", l.people.items[0].display_name);
+}
 
 test "add expense splits evenly and updates payer/payee balances" {
     var l = try Ledger.init(testing.allocator, "trip");
