@@ -277,7 +277,12 @@ and assert structure with no GUI. The counter's own test in
   layer compiles and runs against the real core on this host
   (`zig build compoze-swift-test`), but the UIKit widget-mapping code
   needs a device or simulator to actually exercise (`adapters/uikit/
-  README.md`). Android remains future work, not sketched.
+  README.md`). An Android adapter (`adapters/android/`) is sketched one
+  notch further out: its JNI bridge and Java decode layer compile and
+  run here too (`zig build compoze-android-test`, against a host-built
+  `.so`, no NDK), but `CompozeAndroidView.kt` — unlike the UIKit
+  file — has not been looked at by any compiler at all, since this host
+  has no `kotlinc` (`adapters/android/README.md`).
 
 ## Adapter-author guide (one screen)
 

@@ -161,6 +161,31 @@ fn compozeAbiModuleImpl(b: *std.Build, app_root: []const u8, target: std.Build.R
     return abi;
 }
 
+/// Locates the JDK's `<jni.h>`/`<jni_md.h>` for the Android JNI bridge's
+/// host build (compoze/adapters/android/jni/compoze_jni.c): resolved
+/// from wherever `javac` is on PATH, not JAVA_HOME, since this host uses
+/// sdkman's `current` symlink rather than that env var. Best-effort:
+/// callers get `null` (and skip the whole android-jni step) when no JDK
+/// is on PATH — the same lazy-discipline as the `gtk` step's pkg-config
+/// check, so a JDK-less machine is unaffected by every other step.
+fn findJniIncludeDirs(b: *std.Build) ?struct { base: []const u8, platform: []const u8 } {
+    // Not realpath-resolved: sdkman's `.../current/bin/javac` is itself a
+    // symlink to the versioned JDK, but `.../current/include/jni.h`
+    // resolves through that same symlink at compile time regardless —
+    // no need to canonicalize just to find JAVA_HOME's sibling dir.
+    const javac_path = b.findProgram(&.{"javac"}, &.{}) catch return null;
+    const bin_dir = std.fs.path.dirname(javac_path) orelse return null; // .../bin
+    const home = std.fs.path.dirname(bin_dir) orelse return null; // JAVA_HOME
+    const base = std.fs.path.join(b.allocator, &.{ home, "include" }) catch return null;
+    // The per-OS subdirectory holding jni_md.h — this repo's JNI host
+    // verification only ever runs on Linux (the environment this file's
+    // own target-detection already assumes for the `gtk` step). Missing
+    // headers surface as a C compile error when the step actually runs,
+    // same lazy-failure discipline as `gtk`'s pkg-config.
+    const platform = std.fs.path.join(b.allocator, &.{ base, "linux" }) catch return null;
+    return .{ .base = base, .platform = platform };
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -473,6 +498,81 @@ pub fn build(b: *std.Build) void {
             const smoke_step = b.step("compoze-" ++ demo.name ++ "-swift-smoke-test", "Link-and-mount smoke test: the compoze Swift decode layer against the " ++ demo.name ++ " app");
             smoke_step.dependOn(&run_smoke.step);
             compoze_swift_test_step.dependOn(&run_smoke.step);
+        }
+    }
+
+    // --- compoze Android/JNI bridge (compoze/adapters/android) -------------
+    // Same "decode layer compiles and runs here, widget layer doesn't"
+    // split as the Swift binding above, but the decode layer's proof is
+    // one step further removed from real Android: there is no NDK/SDK on
+    // this host, so what actually gets built and run is a HOST-target
+    // (linux-x86_64) shared library — ../jni/compoze_jni.c linked
+    // against the compoze core, loaded by a plain desktop JVM through
+    // System.load(<absolute path>) (build.zig passes it via the
+    // -Dcompoze.jni.lib system property; a real Android app instead
+    // packages the NDK-cross-compiled .so and calls System.loadLibrary
+    // normally). The JNI glue and the Java decode layer
+    // (CompozeCore.java) are otherwise EXACTLY what a real Android build
+    // would use — same package, same class, same native method names —
+    // so what this proves (marshaling, op decode, the mount/click/drain
+    // cycle) is the same proof CompozeCore.swift's host run is for iOS.
+    //
+    // CompozeAndroidView.kt, the actual View-mapping adapter, is a
+    // sketch only: unlike CompozeUIKit.swift there is no `kotlinc` on
+    // this host to even syntax-check it (see compoze/adapters/android/
+    // README.md) — unverified by any compiler in this repo, a strictly
+    // lower confidence bar than the UIKit adapter's `-parse` step.
+    if (findJniIncludeDirs(b)) |jni_inc| {
+        const android = "compoze/adapters/android/";
+        const java_dir = android ++ "java/dev/zmp/compoze/";
+
+        const compoze_android_test_step = b.step("compoze-android-test", "Run the compoze Java/JNI verifier + link smoke test against all three apps (requires a JDK)");
+
+        const compoze_android_apps = [_]struct { name: []const u8, app: []const u8 }{
+            .{ .name = "counter", .app = "compoze/examples/counter/app.zig" },
+            .{ .name = "ledger", .app = "compoze/examples/ledger-ui/app.zig" },
+            .{ .name = "explorer", .app = "compoze/explorer/app.zig" },
+        };
+        inline for (compoze_android_apps) |demo| {
+            const jni_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+            jni_mod.addCSourceFile(.{ .file = b.path(android ++ "jni/compoze_jni.c"), .flags = &.{"-std=c11"} });
+            jni_mod.addIncludePath(b.path("compoze/abi"));
+            jni_mod.addIncludePath(.{ .cwd_relative = jni_inc.base });
+            jni_mod.addIncludePath(.{ .cwd_relative = jni_inc.platform });
+            jni_mod.linkLibrary(b.addLibrary(.{
+                .name = "compoze_" ++ demo.name ++ "_android_pic",
+                .linkage = .static,
+                .root_module = compozeAbiModuleImpl(b, demo.app, target, optimize, true),
+            }));
+            const jni_lib = b.addLibrary(.{
+                .name = "compoze_" ++ demo.name ++ "_jni",
+                .linkage = .dynamic,
+                .root_module = jni_mod,
+            });
+
+            // One javac invocation per app: CompozeCore.java's native
+            // decls are app-agnostic, but Verify.java/LinkSmoke.java's
+            // .class files are cheap enough to just rebuild per app
+            // rather than plumb a shared classes dir across the
+            // `inline for` (each iteration is its own Step subgraph).
+            const javac = b.addSystemCommand(&.{ "javac", "-d" });
+            const classes_dir = javac.addOutputDirectoryArg(demo.name ++ "-classes");
+            javac.addFileArg(b.path(java_dir ++ "CompozeCore.java"));
+            javac.addFileArg(b.path(java_dir ++ "Verify.java"));
+            javac.addFileArg(b.path(java_dir ++ "LinkSmoke.java"));
+
+            const is_counter = comptime std.mem.eql(u8, demo.name, "counter");
+            const main_class = if (is_counter) "dev.zmp.compoze.Verify" else "dev.zmp.compoze.LinkSmoke";
+            const run_java = b.addSystemCommand(&.{"java"});
+            run_java.addArg("-cp");
+            run_java.addDirectoryArg(classes_dir);
+            run_java.addPrefixedFileArg("-Dcompoze.jni.lib=", jni_lib.getEmittedBin());
+            run_java.addArg(main_class);
+            run_java.step.dependOn(&javac.step);
+
+            const run_step = b.step("compoze-" ++ demo.name ++ "-android-test", "Run the compoze Java/JNI " ++ (if (is_counter) "verifier" else "link smoke test") ++ " against the " ++ demo.name ++ " app (requires a JDK)");
+            run_step.dependOn(&run_java.step);
+            compoze_android_test_step.dependOn(&run_java.step);
         }
     }
 
