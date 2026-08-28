@@ -77,9 +77,9 @@ swift-test:
 swift-generated-test:
     ./tools/zmp swift-generated-test
 
-# Compile the generated Kotlin to .class files (needs kotlinc; type-check only)
-kotlin-check:
-    ./tools/zmp kotlin-check
+# Run the generated Kotlin binding + JNI glue on a desktop JVM (needs kotlinc + a JDK)
+kotlin-generated-test:
+    ./tools/zmp kotlin-generated-test
 
 # Run the benchmark suite (ReleaseFast): HandleTable, EventLoop, http clients
 bench:

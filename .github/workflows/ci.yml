@@ -46,7 +46,7 @@ jobs:
         with:
           swift-version: "6.0"
 
-      - name: Install kotlinc (enables kotlin-check; NOT preinstalled on the runner image)
+      - name: Install kotlinc (enables kotlin-generated-test; NOT preinstalled on the runner image)
         run: |
           curl -sSLo /tmp/kotlinc.zip https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip
           sudo unzip -q /tmp/kotlinc.zip -d /opt

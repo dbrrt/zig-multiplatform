@@ -616,6 +616,55 @@ pub fn build(b: *std.Build) void {
         }
     }
 
+    // --- the GENERATED Kotlin binding, compiled and run ---------------------
+    // The Kotlin counterpart of swift-generated-test, one toolchain harder:
+    // the generated JNI glue (tools/gen-kotlin emits it next to the .kt) +
+    // a PIC core become a real host shared library, kotlinc compiles the
+    // generated binding + the VerifyGenerated.kt harness into a runnable
+    // jar (stdlib embedded via -include-runtime, so no kotlinx dependency),
+    // and a desktop JVM runs the whole thing — the same execution bar
+    // compoze-android-test set, now for the ledger binding. Registered only
+    // when a JDK is present (the glue includes <jni.h>); `zmp
+    // kotlin-generated-test` additionally guards on kotlinc.
+    if (findJniIncludeDirs(b)) |jni_inc| {
+        const gen_kt_dir = "examples/ledger/platforms/android/ledger/src/main/kotlin/com/example/ledger/Generated/";
+
+        const kt_mods = coreModules(b, target, optimize);
+        inline for (.{ kt_mods.zmp, kt_mods.zmp_std, kt_mods.api, kt_mods.lib_root, kt_mods.abihash }) |mod| {
+            mod.pic = true;
+        }
+        const kt_core_lib = b.addLibrary(.{
+            .name = "ledger_core_pic_kt",
+            .linkage = .static,
+            .root_module = kt_mods.lib_root,
+        });
+        const kt_jni_mod = b.createModule(.{ .target = target, .optimize = optimize, .link_libc = true });
+        kt_jni_mod.addCSourceFile(.{ .file = b.path(gen_kt_dir ++ "LedgerJni.generated.c"), .flags = &.{"-std=c11"} });
+        kt_jni_mod.addIncludePath(b.path("examples/ledger/core"));
+        kt_jni_mod.addIncludePath(.{ .cwd_relative = jni_inc.base });
+        kt_jni_mod.addIncludePath(.{ .cwd_relative = jni_inc.platform });
+        kt_jni_mod.linkLibrary(kt_core_lib);
+        const kt_jni_lib = b.addLibrary(.{
+            .name = "ledger_generated_jni",
+            .linkage = .dynamic,
+            .root_module = kt_jni_mod,
+        });
+
+        const kotlinc = b.addSystemCommand(&.{ "kotlinc", "-include-runtime", "-d" });
+        const verify_jar = kotlinc.addOutputFileArg("verify-generated.jar");
+        kotlinc.addFileArg(b.path(gen_kt_dir ++ "Ledger.generated.kt"));
+        kotlinc.addFileArg(b.path("examples/ledger/platforms/android/verify/VerifyGenerated.kt"));
+
+        const run_kt = b.addSystemCommand(&.{"java"});
+        run_kt.addPrefixedFileArg("-Dzmp.native.lib=", kt_jni_lib.getEmittedBin());
+        run_kt.addArg("-cp");
+        run_kt.addFileArg(verify_jar);
+        run_kt.addArg("VerifyGeneratedKt");
+
+        const kt_test_step = b.step("kotlin-generated-test", "Run the generated-Kotlin verifier: gen-kotlin's binding + JNI glue executed on a desktop JVM against the real core (requires kotlinc + a JDK)");
+        kt_test_step.dependOn(&run_kt.step);
+    }
+
     // --- benchmarks (Phase 6's "measured, not projected") ---
     // Always ReleaseFast regardless of -Doptimize: benchmarking a Debug
     // build measures safety checks and unoptimized code, not the

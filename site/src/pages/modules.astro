@@ -128,8 +128,8 @@ const legend = [
             </tr>
             <tr>
               <td>Kotlin</td>
-              <td><StatusPill status="partial" /></td>
-              <td>Types and bodies both generated (flattened JNI surface, suspend over the async boundary), kotlinc-checked in CI — but never executed: that needs a generated JNI glue emission, since the hand-written glue binds the hand-written package's symbols.</td>
+              <td><StatusPill status="real" /></td>
+              <td>Types, bodies, AND the JNI glue all generated; the binding is executed on a desktop JVM against the native core by <code>zig build kotlin-generated-test</code> (kotlinc-guarded — hosted CI runs it). Android packaging (AAR) remains roadmap phase 05.</td>
             </tr>
           </tbody>
         </table>

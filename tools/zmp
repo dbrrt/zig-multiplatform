@@ -82,10 +82,13 @@ zmp — Zig Multiplatform CLI
                          Regenerate a binding from the committed manifest
   zmp gen --check        Regenerate all three into a temp dir and diff
                          against the checked-in copies; nonzero on drift
-  zmp kotlin-check       Compile the generated Kotlin to .class files —
-                         syntax + type checking only (execution needs
-                         generated JNI glue, a documented follow-up).
-                         Needs kotlinc; skipped in `zmp ci` when absent
+  zmp kotlin-generated-test
+                         Run the generated Kotlin binding on a desktop JVM:
+                         its generated JNI glue + a PIC core become a real
+                         host .so, kotlinc compiles binding + harness, java
+                         executes the conformance sequence against the real
+                         core. Needs kotlinc + a JDK; skipped in `zmp ci`
+                         when absent
   zmp init <name> <dir>  Scaffold a standalone ZMP project (the "Counter"
                          starter domain) at <dir> — vendors the current
                          runtime/zmp-std/genabi, builds and tests on its
@@ -314,21 +317,23 @@ case "$cmd" in
     fi
     zig build compoze-android-test
     ;;
-  kotlin-check)
-    # Compile the generated Kotlin to .class files — syntax + JVM type
-    # checking, NOT execution (that needs generated JNI glue; see
-    # tools/gen-kotlin/generate.mjs's header). Guarded because this host
-    # has no kotlinc; hosted CI installs one.
+  kotlin-generated-test)
+    # The generated Kotlin binding EXECUTED on a desktop JVM: the generated
+    # JNI glue + a PIC core become a host shared library, kotlinc compiles
+    # the binding + the VerifyGenerated.kt harness, java runs the result —
+    # the same execution bar swift-generated-test holds gen-swift to.
+    # Doubly guarded: kotlinc (this host has none by default; hosted CI
+    # installs one) and javac (build.zig doesn't register the step without
+    # a JDK — the glue includes <jni.h>).
     if ! command -v kotlinc >/dev/null 2>&1; then
-      echo "kotlin-check requires kotlinc (not found)"
+      echo "kotlin-generated-test requires kotlinc (not found)"
       exit 1
     fi
-    kotlin_tmp="$(mktemp -d)"
-    trap 'rm -rf "$kotlin_tmp"' EXIT
-    kotlinc examples/ledger/platforms/android/ledger/src/main/kotlin/com/example/ledger/Generated/Ledger.generated.kt -d "$kotlin_tmp"
-    rm -rf "$kotlin_tmp"
-    trap - EXIT
-    echo "generated Kotlin compiles clean."
+    if ! command -v javac >/dev/null 2>&1; then
+      echo "kotlin-generated-test requires a JDK (javac not found)"
+      exit 1
+    fi
+    zig build kotlin-generated-test
     ;;
   bindings)
     if [[ "${2:-}" == "--check" ]]; then
@@ -393,11 +398,11 @@ case "$cmd" in
     step "gen-kotlin structural test (no TODO stubs, stable output, flattened JNI surface)"
     node --test tools/gen-kotlin/test/generate.test.mjs
 
-    step "kotlin-check (generated Kotlin compiled to .class — skipped when kotlinc is absent)"
-    if command -v kotlinc >/dev/null 2>&1; then
-      "$0" kotlin-check
+    step "kotlin-generated-test (the GENERATED Kotlin binding + JNI glue executed on a desktop JVM — skipped when kotlinc or a JDK is absent)"
+    if command -v kotlinc >/dev/null 2>&1 && command -v javac >/dev/null 2>&1; then
+      "$0" kotlin-generated-test
     else
-      echo "skipped: kotlinc not found (hosted CI installs one; execution needs generated JNI glue either way)"
+      echo "skipped: kotlinc and/or javac not found (hosted CI installs both)"
     fi
 
     step "compoze-web (compoze's DOM adapter over the REAL wasm in Node — no toolchain needed)"

@@ -40,8 +40,8 @@ let counter = try Counter()
 try counter.increment(1)
 print(try counter.value()) // 1`;
 
-export const kotlinSample = `// Generated/Counter.generated.kt — generated types and
-// bodies over a flattened JNI surface; kotlinc-checked, not yet executed.
+export const kotlinSample = `// Generated/Counter.generated.kt — types, bodies, and the
+// JNI glue all generated; run on a desktop JVM against the real core in CI.
 val counter = Counter.create()
 counter.increment(1)
 println(counter.value()) // 1`;
@@ -64,7 +64,7 @@ export const platformTabs: PlatformTab[] = [
     build: 'zig build matrix   # → zig-out/targets/android-aarch64/',
     code: kotlinSample,
     lang: 'Kotlin',
-    status: 'Core cross-compiles. Kotlin types and bodies both generated (kotlinc-checked in CI); execution awaits generated JNI glue — the C ABI works today.',
+    status: 'Core cross-compiles. Kotlin types, bodies, and JNI glue all generated — the binding is executed on a desktop JVM against the real core in CI. AAR packaging remains open.',
   },
   {
     id: 'ios',

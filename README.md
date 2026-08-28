@@ -1118,18 +1118,20 @@ node examples/ledger/platforms/web/test/generated.test.mjs
 
 ## What's still roadmap (not attempted here)
 
-* ~~Finishing `tools/gen-swift`/`gen-kotlin`'s method bodies~~ — done:
-  both generators emit complete marshaling bodies. The generated Swift
-  binding is compiled AND RUN against the real native core
-  (`zig build swift-generated-test`, the same assertion sequence the
-  hand-written binding passes); the generated Kotlin is structurally
-  tested (no stubs, stable output — `tools/gen-kotlin/test/`) and
-  kotlinc-compiled in hosted CI, but not executed anywhere: that needs
-  a generated JNI glue emission (the hand-written `ledger_jni.c` binds
-  the hand-written package's symbols), the honest residual. Also still
-  open: genabi can't reflect Zig parameter names, so generated Swift
-  methods take unlabeled `_ arg0:` parameters — replacing the
-  hand-written surface needs param-name extraction first.
+* ~~Finishing `tools/gen-swift`/`gen-kotlin`'s method bodies~~ — done,
+  and both generated bindings are now EXECUTED against the real native
+  core: Swift via `zig build swift-generated-test` (the same assertion
+  sequence the hand-written binding passes), Kotlin via
+  `zig build kotlin-generated-test` — gen-kotlin now also emits its own
+  JNI glue (`LedgerJni.generated.c`, a primitives-only surface that
+  never constructs a JVM object in C), which plus a PIC core becomes a
+  real host `.so` that a desktop JVM runs the generated binding against
+  (kotlinc-guarded; hosted CI installs one). What the hand-written
+  `ledger_jni.c` only sketched (4 of its 7 functions elided), the
+  generated glue does in full. Still open: genabi can't reflect Zig
+  parameter names, so generated methods take unlabeled `_ arg0:` /
+  `arg0:` parameters — replacing the hand-written surfaces needs
+  param-name extraction first.
 * Real platform builds: an actual XCFramework, AAR, or npm package — this
   sandbox can't invoke Xcode or the Android toolchain to produce them.
 * The wasm function-pointer-table bridge for real *reentrant* callbacks

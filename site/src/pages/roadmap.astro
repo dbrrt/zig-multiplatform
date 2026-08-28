@@ -8,7 +8,7 @@ const phases = [
     n: '01',
     title: 'CI + ABI hash',
     status: 'real',
-    body: 'zmp ci runs the full fail-fast sweep — unit tests, build matrix, --check on the manifest and every generated binding, all wasm probes, gen + generated-test round trips (TypeScript and Swift both executed against the real core), package + init round trip — locally and on every push via GitHub Actions (hosted ubuntu runners with zig, Node 22, JDK 21, GTK4, Swift, kotlinc). zmp_abi_hash() gives every generated binding a real, checkable staleness guard instead of a hope.',
+    body: 'zmp ci runs the full fail-fast sweep — unit tests, build matrix, --check on the manifest and every generated binding, all wasm probes, gen + generated-test round trips (the generated TypeScript, Swift, AND Kotlin bindings all executed against the real core), package + init round trip — locally and on every push via GitHub Actions (hosted ubuntu runners with zig, Node 22, JDK 21, GTK4, Swift, kotlinc). zmp_abi_hash() gives every generated binding a real, checkable staleness guard instead of a hope.',
   },
   {
     n: '02',
