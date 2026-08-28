@@ -65,6 +65,19 @@ zmp — Zig Multiplatform CLI
                          the same operation sequence conformance.c runs,
                          driven from Swift instead of C. Needs a Swift
                          toolchain; skipped in `zmp ci` when absent
+  zmp swift-generated-test
+                         Same, for the GENERATED Swift binding (tools/
+                         gen-swift's output in Sources/Ledger/Generated) —
+                         gen-swift's marshaling executed against the real
+                         core, not just compiled. Needs swiftc
+  zmp gen <ts|swift|kotlin|all>
+                         Regenerate a binding from the committed manifest
+  zmp gen --check        Regenerate all three into a temp dir and diff
+                         against the checked-in copies; nonzero on drift
+  zmp kotlin-check       Compile the generated Kotlin to .class files —
+                         syntax + type checking only (execution needs
+                         generated JNI glue, a documented follow-up).
+                         Needs kotlinc; skipped in `zmp ci` when absent
   zmp init <name> <dir>  Scaffold a standalone ZMP project (the "Counter"
                          starter domain) at <dir> — vendors the current
                          runtime/zmp-std/genabi, builds and tests on its
@@ -239,11 +252,58 @@ case "$cmd" in
       all)
         "$0" gen ts && "$0" gen swift && "$0" gen kotlin
         ;;
+      --check)
+        # Drift check over every generator's CHECKED-IN output: regenerate
+        # into a temp dir from the committed manifests (sample-output.json
+        # / .wasm32.json — themselves drift-checked by `bindings --check`,
+        # so no zig rebuild here) and diff. Deliberately not `git diff`:
+        # the ci sweep's web-test step rewrites a tracked wasm and would
+        # flap a working-tree-based check.
+        gen_tmp="$(mktemp -d)"
+        trap 'rm -rf "$gen_tmp"' EXIT
+        node tools/gen-ts/generate.mjs tools/genabi/sample-output.wasm32.json "$gen_tmp/ledger.generated.ts" > /dev/null
+        node tools/gen-swift/generate.mjs tools/genabi/sample-output.json "$gen_tmp/swift" > /dev/null
+        node tools/gen-kotlin/generate.mjs tools/genabi/sample-output.json "$gen_tmp/kotlin" > /dev/null
+        gen_drift=0
+        diff -u examples/ledger/platforms/web/src/generated/ledger.generated.ts "$gen_tmp/ledger.generated.ts" || gen_drift=1
+        diff -ru examples/ledger/platforms/ios/Sources/Ledger/Generated "$gen_tmp/swift" || gen_drift=1
+        diff -ru examples/ledger/platforms/android/ledger/src/main/kotlin/com/example/ledger/Generated "$gen_tmp/kotlin" || gen_drift=1
+        rm -rf "$gen_tmp"
+        trap - EXIT
+        if [[ "$gen_drift" != 0 ]]; then
+          echo "generated bindings drift detected: run \`zmp gen all\` and commit the diff"
+          exit 1
+        fi
+        echo "generated bindings up to date."
+        ;;
       *)
-        echo "usage: zmp gen <ts|swift|kotlin|all>"
+        echo "usage: zmp gen <ts|swift|kotlin|all|--check>"
         exit 1
         ;;
     esac
+    ;;
+  swift-generated-test)
+    if ! command -v swiftc >/dev/null 2>&1; then
+      echo "swift-generated-test requires a Swift toolchain (swiftc not found)"
+      exit 1
+    fi
+    zig build swift-generated-test
+    ;;
+  kotlin-check)
+    # Compile the generated Kotlin to .class files — syntax + JVM type
+    # checking, NOT execution (that needs generated JNI glue; see
+    # tools/gen-kotlin/generate.mjs's header). Guarded because this host
+    # has no kotlinc; hosted CI installs one.
+    if ! command -v kotlinc >/dev/null 2>&1; then
+      echo "kotlin-check requires kotlinc (not found)"
+      exit 1
+    fi
+    kotlin_tmp="$(mktemp -d)"
+    trap 'rm -rf "$kotlin_tmp"' EXIT
+    kotlinc examples/ledger/platforms/android/ledger/src/main/kotlin/com/example/ledger/Generated/Ledger.generated.kt -d "$kotlin_tmp"
+    rm -rf "$kotlin_tmp"
+    trap - EXIT
+    echo "generated Kotlin compiles clean."
     ;;
   bindings)
     if [[ "${2:-}" == "--check" ]]; then
@@ -302,6 +362,19 @@ case "$cmd" in
     "$0" gen all
     node examples/ledger/platforms/web/test/generated.test.mjs
 
+    step "gen --check (generated Swift/Kotlin/TS bindings drift against the committed copies)"
+    "$0" gen --check
+
+    step "gen-kotlin structural test (no TODO stubs, stable output, flattened JNI surface)"
+    node --test tools/gen-kotlin/test/generate.test.mjs
+
+    step "kotlin-check (generated Kotlin compiled to .class — skipped when kotlinc is absent)"
+    if command -v kotlinc >/dev/null 2>&1; then
+      "$0" kotlin-check
+    else
+      echo "skipped: kotlinc not found (hosted CI installs one; execution needs generated JNI glue either way)"
+    fi
+
     step "compoze-web (compoze's DOM adapter over the REAL wasm in Node — no toolchain needed)"
     "$0" compoze-web
 
@@ -322,6 +395,13 @@ case "$cmd" in
     step "swift-test (the iOS Swift binding compiled + run against the native static lib — skipped when swiftc is absent)"
     if command -v swiftc >/dev/null 2>&1; then
       "$0" swift-test
+    else
+      echo "skipped: swiftc not found (install a Swift toolchain to include this step)"
+    fi
+
+    step "swift-generated-test (the GENERATED Swift binding compiled + run against the native static lib — skipped when swiftc is absent)"
+    if command -v swiftc >/dev/null 2>&1; then
+      "$0" swift-generated-test
     else
       echo "skipped: swiftc not found (install a Swift toolchain to include this step)"
     fi

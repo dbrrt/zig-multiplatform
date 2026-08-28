@@ -414,6 +414,46 @@ pub fn build(b: *std.Build) void {
         run_swift.addFileArg(swift_bin);
         const swift_test_step = b.step("swift-test", "Run the Swift console sample: the binding's marshaling exercised against the real core");
         swift_test_step.dependOn(&run_swift.step);
+
+        // --- the GENERATED Swift binding, compiled and run ---------------
+        // Same shape as swift-test above but over tools/gen-swift's output
+        // (Sources/Ledger/Generated/*.swift, checked in) plus
+        // VerifyGenerated.swift — the same assertion sequence adapted to
+        // the generated unlabeled-parameter surface. This is what upgrades
+        // gen-swift from "emits types that compile" to "emits marshaling
+        // that runs": a generator bug fails here, on this host, not on the
+        // first device build. Its own PIC lib instance, same reason as
+        // swift_core_lib's.
+        const gen_swift_mods = coreModules(b, target, optimize);
+        inline for (.{ gen_swift_mods.zmp, gen_swift_mods.zmp_std, gen_swift_mods.api, gen_swift_mods.lib_root, gen_swift_mods.abihash }) |mod| {
+            mod.pic = true;
+        }
+        const gen_swift_core_lib = b.addLibrary(.{
+            .name = "ledger_core_pic_gen",
+            .linkage = .static,
+            .root_module = gen_swift_mods.lib_root,
+        });
+        const gen_swiftc = b.addSystemCommand(&.{ "swiftc", "-swift-version", "5" });
+        gen_swiftc.addArg("-Xcc");
+        gen_swiftc.addPrefixedFileArg("-fmodule-map-file=", b.path("examples/ledger/core/module.modulemap"));
+        gen_swiftc.addArg("-Xcc");
+        gen_swiftc.addPrefixedDirectoryArg("-I", b.path("examples/ledger/core"));
+        gen_swiftc.addFileArg(b.path(ios ++ "Sources/Ledger/Generated/Ledger.generated.swift"));
+        gen_swiftc.addFileArg(b.path(ios ++ "Sources/Ledger/Generated/Marshal.generated.swift"));
+        gen_swiftc.addFileArg(b.path(ios ++ "Sources/Ledger/Generated/Runtime.generated.swift"));
+        gen_swiftc.addFileArg(b.path(ios ++ "Sample/Console/VerifyGenerated.swift"));
+        gen_swiftc.addFileArg(gen_swift_core_lib.getEmittedBin());
+        gen_swiftc.addArg("-o");
+        const gen_swift_bin = gen_swiftc.addOutputFileArg("ledger-swift-generated-sample");
+
+        const install_gen_swift = b.addInstallFileWithDir(gen_swift_bin, .{ .custom = "swift" }, "ledger-swift-generated-sample");
+        const gen_swift_sample_step = b.step("swift-generated-sample", "Compile the GENERATED Swift binding + verifier against the core static lib (requires swiftc)");
+        gen_swift_sample_step.dependOn(&install_gen_swift.step);
+
+        const run_gen_swift = std.Build.Step.Run.create(b, "run ledger-swift-generated-sample");
+        run_gen_swift.addFileArg(gen_swift_bin);
+        const gen_swift_test_step = b.step("swift-generated-test", "Run the generated-binding verifier: gen-swift's marshaling exercised against the real core");
+        gen_swift_test_step.dependOn(&run_gen_swift.step);
     }
 
     // --- compoze iOS/Swift binding (compoze/adapters/uikit) ----------------

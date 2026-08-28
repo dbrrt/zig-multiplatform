@@ -1118,9 +1118,18 @@ node examples/ledger/platforms/web/test/generated.test.mjs
 
 ## What's still roadmap (not attempted here)
 
-* Finishing `tools/gen-swift`/`gen-kotlin`'s method bodies for real —
-  the type/record/error generation is mechanical and complete; the
-  marshaling calls inside each method are stubbed (see above).
+* ~~Finishing `tools/gen-swift`/`gen-kotlin`'s method bodies~~ — done:
+  both generators emit complete marshaling bodies. The generated Swift
+  binding is compiled AND RUN against the real native core
+  (`zig build swift-generated-test`, the same assertion sequence the
+  hand-written binding passes); the generated Kotlin is structurally
+  tested (no stubs, stable output — `tools/gen-kotlin/test/`) and
+  kotlinc-compiled in hosted CI, but not executed anywhere: that needs
+  a generated JNI glue emission (the hand-written `ledger_jni.c` binds
+  the hand-written package's symbols), the honest residual. Also still
+  open: genabi can't reflect Zig parameter names, so generated Swift
+  methods take unlabeled `_ arg0:` parameters — replacing the
+  hand-written surface needs param-name extraction first.
 * Real platform builds: an actual XCFramework, AAR, or npm package — this
   sandbox can't invoke Xcode or the Android toolchain to produce them.
 * The wasm function-pointer-table bridge for real *reentrant* callbacks

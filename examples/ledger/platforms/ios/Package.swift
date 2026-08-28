@@ -19,13 +19,15 @@ let package = Package(
             name: "Ledger",
             dependencies: ["LedgerCore"],
             path: "Sources/Ledger",
-            // Generated/ is `tools/gen-swift` output kept as a reference
-            // artifact, not a compile member: it redefines Money, Person,
-            // Receipt, Currency, LedgerError, SyncEvent and Ledger, so
-            // including it fails the build with duplicate definitions (and
-            // its `deinit` calls zmp_ledger_release without importing
-            // LedgerCore). Completing those bodies for real is Phase 2+
-            // scope; regenerate with `./tools/zmp gen swift`, never by hand.
+            // Generated/ is `tools/gen-swift` output — a COMPLETE parallel
+            // binding (real marshaling bodies, compiled and run against
+            // the native core by `zig build swift-generated-test`), still
+            // excluded here because it redefines Money, Person, Receipt,
+            // Currency, LedgerError, SyncEvent and Ledger: this target
+            // ships the hand-written surface (labeled parameters, Date
+            // ergonomics — genabi can't reflect Zig param names yet), and
+            // including both fails with duplicate definitions. Regenerate
+            // with `./tools/zmp gen swift`, never by hand.
             exclude: ["Generated"]
         ),
     ]
