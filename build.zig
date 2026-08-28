@@ -102,6 +102,15 @@ fn buildGenabi(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
 /// artifact — native static lib for GTK, wasm executable for the DOM —
 /// is one of these plus a wrapper.
 fn compozeAbiModule(b: *std.Build, app_root: []const u8, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    return compozeAbiModuleImpl(b, app_root, target, optimize, false);
+}
+
+/// `pic = true` variant for the Swift binding, same reason as
+/// `swift_mods.pic = true` on the ledger core below: the Swift driver
+/// links PIE executables, so the default (non-PIC) static lib fails with
+/// R_X86_64_32S relocation errors, and PIC is what an iOS framework needs
+/// anyway.
+fn compozeAbiModuleImpl(b: *std.Build, app_root: []const u8, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, pic: bool) *std.Build.Module {
     const zmp = b.createModule(.{
         .root_source_file = b.path("runtime/zmp.zig"),
         .target = target,
@@ -144,6 +153,11 @@ fn compozeAbiModule(b: *std.Build, app_root: []const u8, target: std.Build.Resol
     abi.addImport("zmp", zmp);
     abi.addImport("compoze", compoze);
     abi.addImport("compoze_app", app);
+    if (pic) {
+        inline for (.{ zmp, compoze, app, zmp_std, api, abi }) |mod| {
+            mod.pic = true;
+        }
+    }
     return abi;
 }
 
@@ -375,6 +389,49 @@ pub fn build(b: *std.Build) void {
         run_swift.addFileArg(swift_bin);
         const swift_test_step = b.step("swift-test", "Run the Swift console sample: the binding's marshaling exercised against the real core");
         swift_test_step.dependOn(&run_swift.step);
+    }
+
+    // --- compoze iOS/Swift binding (compoze/adapters/uikit) ----------------
+    // Same split as the ledger Swift sample just above: CompozeCore.swift
+    // has no UIKit dependency, so it and Verify.swift actually COMPILE AND
+    // RUN here against a real (PIC) compoze static library — the decode
+    // layer a UIKit adapter would build on is proven, not just written.
+    // CompozeUIKit.swift imports UIKit and needs the Apple SDK, so it only
+    // gets `-parse` (syntax only, same reasoning as the ledger SwiftUI
+    // sample's ContentView.swift).
+    {
+        const compoze_swift_lib = b.addLibrary(.{
+            .name = "compoze_counter_pic",
+            .linkage = .static,
+            .root_module = compozeAbiModuleImpl(b, "compoze/examples/counter/app.zig", target, optimize, true),
+        });
+
+        const uikit = "compoze/adapters/uikit/";
+        const compoze_swiftc = b.addSystemCommand(&.{ "swiftc", "-swift-version", "5" });
+        compoze_swiftc.addArg("-Xcc");
+        compoze_swiftc.addPrefixedFileArg("-fmodule-map-file=", b.path("compoze/abi/compoze_module.modulemap"));
+        compoze_swiftc.addArg("-Xcc");
+        compoze_swiftc.addPrefixedDirectoryArg("-I", b.path("compoze/abi"));
+        compoze_swiftc.addFileArg(b.path(uikit ++ "CompozeCore.swift"));
+        compoze_swiftc.addFileArg(b.path(uikit ++ "Verify.swift"));
+        compoze_swiftc.addFileArg(compoze_swift_lib.getEmittedBin());
+        compoze_swiftc.addArg("-o");
+        const compoze_swift_bin = compoze_swiftc.addOutputFileArg("compoze-swift-verify");
+
+        const install_compoze_swift = b.addInstallFileWithDir(compoze_swift_bin, .{ .custom = "swift" }, "compoze-swift-verify");
+        const compoze_swift_sample_step = b.step("compoze-swift-sample", "Compile the compoze Swift decode layer + verifier against the counter app's static lib (requires swiftc)");
+        compoze_swift_sample_step.dependOn(&install_compoze_swift.step);
+
+        const compoze_swift_parse = b.addSystemCommand(&.{ "swiftc", "-parse", "-swift-version", "5" });
+        compoze_swift_parse.addFileArg(b.path(uikit ++ "CompozeUIKit.swift"));
+        compoze_swift_parse.addFileArg(b.path(uikit ++ "Sample/CompozeViewController.swift"));
+        compoze_swift_parse.addFileArg(b.path(uikit ++ "Sample/CompozeCounterApp.swift"));
+        compoze_swift_sample_step.dependOn(&compoze_swift_parse.step);
+
+        const run_compoze_swift = std.Build.Step.Run.create(b, "run compoze-swift-verify");
+        run_compoze_swift.addFileArg(compoze_swift_bin);
+        const compoze_swift_test_step = b.step("compoze-swift-test", "Run the compoze Swift verifier: mount/click/drain against the real counter app");
+        compoze_swift_test_step.dependOn(&run_compoze_swift.step);
     }
 
     // --- benchmarks (Phase 6's "measured, not projected") ---

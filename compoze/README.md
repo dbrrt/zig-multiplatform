@@ -272,8 +272,12 @@ and assert structure with no GUI. The counter's own test in
 - **No components, no local state, no memoization.** One `view` function,
   one `State`. If your view is expensive, that is your problem to
   restructure — v0 will not hide it from you.
-- The GTK4 and web adapters live in `adapters/`; iOS/Android adapters are
-  future work, not sketched.
+- The GTK4 and web adapters live in `adapters/`, fully wired and tested.
+  An iOS/UIKit adapter (`adapters/uikit/`) is sketched: its Swift decode
+  layer compiles and runs against the real core on this host
+  (`zig build compoze-swift-test`), but the UIKit widget-mapping code
+  needs a device or simulator to actually exercise (`adapters/uikit/
+  README.md`). Android remains future work, not sketched.
 
 ## Adapter-author guide (one screen)
 

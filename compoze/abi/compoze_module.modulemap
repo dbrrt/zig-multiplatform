@@ -1,0 +1,10 @@
+// HAND-WRITTEN, same reasoning as examples/ledger/core/module.modulemap
+// beside its header: this is what makes `import CompozeABI` resolve from
+// Swift, both for the host build here (`zig build compoze-swift-test`,
+// -fmodule-map-file) and for a real iOS build packaging
+// libcompoze_counter_pic.a into an XCFramework with `xcodebuild
+// -create-xcframework -headers <dir>` — same pair of files, either way.
+module CompozeABI {
+    header "compoze_abi.h"
+    export *
+}
