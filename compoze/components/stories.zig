@@ -26,11 +26,14 @@ pub fn Stories(comptime Msg: type) type {
             flag_a: bool = true,
             flag_b: bool = false,
             selection: []const u8 = "",
+            /// how many times the keyed-reorder story has rotated
+            rotation: u32 = 0,
             /// the standard actions — every fired event is logged
             on_action: ?Msg = null,
             on_text: ?Msg = null,
             on_toggle: ?Msg = null,
             on_select: ?Msg = null,
+            on_rotate: ?Msg = null,
         };
 
         pub const Story = struct {
@@ -77,6 +80,7 @@ pub fn Stories(comptime Msg: type) type {
             } },
             .{ .name = "listItem", .stories = &.{
                 .{ .name = "rows", .build = liStory },
+                .{ .name = "keyed reorder (rotate)", .build = liRotate },
             } },
             .{ .name = "emptyState", .stories = &.{
                 .{ .name = "default", .build = esStory },
@@ -190,6 +194,24 @@ pub fn Stories(comptime Msg: type) type {
         fn esStory(c: *C, env: Env) N {
             _ = env;
             return K.emptyState(c, "No people yet — add one above.");
+        }
+
+        /// The move_child demo: three keyed rows rotated by env.rotation.
+        /// Type into the field, then rotate — the field keeps its text and
+        /// caret, because keyed reorders ride move_child (abi v2), never
+        /// remove+recreate. Also the catalog's only reordering story, so
+        /// the explorer's headless sweep exercises the differ's move path
+        /// end to end against the oracle.
+        fn liRotate(c: *C, env: Env) N {
+            const rows = [3]N{
+                K.listItem(c, .{ .key = "rot-a", .title = "Alice", .detail = "50.00" }),
+                c.field(.{ .key = "rot-field", .value = env.text, .placeholder = "type here, then rotate", .on_change = env.on_text }),
+                K.listItem(c, .{ .key = "rot-c", .title = "Carol", .detail = "-25.00" }),
+            };
+            const out = c.slots(4);
+            out[0] = c.button(.{ .key = "rot!btn", .label = "Rotate", .on_click = env.on_rotate });
+            for (0..3) |i| out[i + 1] = rows[(i + env.rotation) % 3];
+            return c.column(.{ .spacing = 6 }, out);
         }
     };
 }

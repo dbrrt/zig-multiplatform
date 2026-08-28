@@ -184,18 +184,91 @@ test "kind change at the same position is destroy+create" {
     try testing.expectEqual(@intFromEnum(ops_mod.Opcode.create_node), got[2].opcode);
 }
 
-test "reorder is remove+insert (the documented v0 policy)" {
+test "swap of two keyed children emits exactly one move_child" {
     var h = Harness.init(testing.allocator);
     defer h.deinit();
     var a = column(h.arena(), &.{ textK("a", "A"), textK("b", "B") });
     try h.render(&a);
+    const b_id = h.retained.?.children[1].id;
     var b = column(h.arena(), &.{ textK("b", "B"), textK("a", "A") });
     const got = try h.renderOps(&b);
-    // remove a, destroy a, (patch b: no ops), create a', prop, insert a' at 1
-    try testing.expectEqual(@as(usize, 5), got.len);
+    // move b to 0; then a matches in place. One op, and the node ids
+    // survive — the state-preservation contract.
+    try testing.expectEqual(@as(usize, 1), got.len);
+    try testing.expectEqual(@intFromEnum(ops_mod.Opcode.move_child), got[0].opcode);
+    try testing.expectEqual(b_id, got[0].node);
+    try testing.expectEqual(h.retained.?.id, got[0].parent);
+    try testing.expectEqual(@as(u32, 0), got[0].index);
+}
+
+test "move-to-front of a 3-list is one move_child" {
+    var h = Harness.init(testing.allocator);
+    defer h.deinit();
+    var a = column(h.arena(), &.{ textK("a", "A"), textK("b", "B"), textK("c", "C") });
+    try h.render(&a);
+    const c_id = h.retained.?.children[2].id;
+    var b = column(h.arena(), &.{ textK("c", "C"), textK("a", "A"), textK("b", "B") });
+    const got = try h.renderOps(&b);
+    try testing.expectEqual(@as(usize, 1), got.len);
+    try testing.expectEqual(@intFromEnum(ops_mod.Opcode.move_child), got[0].opcode);
+    try testing.expectEqual(c_id, got[0].node);
+    try testing.expectEqual(@as(u32, 0), got[0].index);
+}
+
+test "reverse of a 3-list is two move_childs (greedy, not LIS-minimal)" {
+    var h = Harness.init(testing.allocator);
+    defer h.deinit();
+    var a = column(h.arena(), &.{ textK("a", "A"), textK("b", "B"), textK("c", "C") });
+    try h.render(&a);
+    const b_id = h.retained.?.children[1].id;
+    const c_id = h.retained.?.children[2].id;
+    var b = column(h.arena(), &.{ textK("c", "C"), textK("b", "B"), textK("a", "A") });
+    const got = try h.renderOps(&b);
+    // move c to 0, move b to 1; a falls into place.
+    try testing.expectEqual(@as(usize, 2), got.len);
+    try testing.expectEqual(@intFromEnum(ops_mod.Opcode.move_child), got[0].opcode);
+    try testing.expectEqual(c_id, got[0].node);
+    try testing.expectEqual(@as(u32, 0), got[0].index);
+    try testing.expectEqual(@intFromEnum(ops_mod.Opcode.move_child), got[1].opcode);
+    try testing.expectEqual(b_id, got[1].node);
+    try testing.expectEqual(@as(u32, 1), got[1].index);
+}
+
+test "a moved node's prop change rides the same node id" {
+    var h = Harness.init(testing.allocator);
+    defer h.deinit();
+    var a = column(h.arena(), &.{ textK("a", "A"), textK("b", "B") });
+    try h.render(&a);
+    const b_id = h.retained.?.children[1].id;
+    var b = column(h.arena(), &.{ textK("b", "B2"), textK("a", "A") });
+    const got = try h.renderOps(&b);
+    // move b to 0, then patch it: one set_prop on the SAME id — no
+    // destroy/create anywhere.
+    try testing.expectEqual(@as(usize, 2), got.len);
+    try testing.expectEqual(@intFromEnum(ops_mod.Opcode.move_child), got[0].opcode);
+    try testing.expectEqual(b_id, got[0].node);
+    try testing.expectEqual(@intFromEnum(ops_mod.Opcode.set_prop_str), got[1].opcode);
+    try testing.expectEqual(b_id, got[1].node);
+}
+
+test "reorder mixed with insert and delete in one frame" {
+    var h = Harness.init(testing.allocator);
+    defer h.deinit();
+    var a = column(h.arena(), &.{ textK("a", "A"), textK("b", "B"), textK("c", "C") });
+    try h.render(&a);
+    const c_id = h.retained.?.children[2].id;
+    // delete a, move c before b, insert d at the end
+    var b = column(h.arena(), &.{ textK("c", "C"), textK("b", "B"), textK("d", "D") });
+    const got = try h.renderOps(&b);
+    // remove a, destroy a, move c to 0, (b matches), create d, prop, insert d
+    try testing.expectEqual(@as(usize, 6), got.len);
     try testing.expectEqual(@intFromEnum(ops_mod.Opcode.remove_child), got[0].opcode);
-    try testing.expectEqual(@intFromEnum(ops_mod.Opcode.insert_child), got[4].opcode);
-    try testing.expectEqual(@as(u32, 1), got[4].index);
+    try testing.expectEqual(@intFromEnum(ops_mod.Opcode.destroy_node), got[1].opcode);
+    try testing.expectEqual(@intFromEnum(ops_mod.Opcode.move_child), got[2].opcode);
+    try testing.expectEqual(c_id, got[2].node);
+    try testing.expectEqual(@as(u32, 0), got[2].index);
+    try testing.expectEqual(@intFromEnum(ops_mod.Opcode.insert_child), got[5].opcode);
+    try testing.expectEqual(@as(u32, 2), got[5].index);
 }
 
 // --- the fuzz invariant -------------------------------------------------
@@ -227,9 +300,17 @@ fn randomNode(rng: std.Random, a: std.mem.Allocator, depth: u32, key: ?[]const u
         const n_children = rng.uintLessThan(usize, 5);
         const keyed = rng.boolean();
         const children = a.alloc(N, n_children) catch @panic("OOM");
+        // Keys are assigned through a SHUFFLED permutation, not by index:
+        // with "k{i}" straight from the loop counter, old and new keyed
+        // lists always share key order and the differ's reorder path
+        // (move_child) is never fuzzed at all. Shuffling makes genuine
+        // reorders as common as inserts/deletes across frames.
+        const perm = a.alloc(usize, n_children) catch @panic("OOM");
+        for (perm, 0..) |*p, i| p.* = i;
+        rng.shuffle(usize, perm);
         for (children, 0..) |*c, i| {
             const child_key: ?[]const u8 = if (keyed)
-                std.fmt.allocPrint(a, "k{d}", .{i}) catch @panic("OOM")
+                std.fmt.allocPrint(a, "k{d}", .{perm[i]}) catch @panic("OOM")
             else
                 null;
             c.* = randomNode(rng, a, depth - 1, child_key);

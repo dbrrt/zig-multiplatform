@@ -30,6 +30,7 @@ const OP_SET_PROP_STR = 5;
 const OP_SET_PROP_INT = 6;
 const OP_SET_PROP_BOOL = 7;
 const OP_SET_ROOT = 8;
+const OP_MOVE_CHILD = 11; // abi v2: same-parent reorder, index post-removal
 
 // node kinds (compoze_node_kind)
 const KIND_COLUMN = 0;
@@ -84,9 +85,9 @@ export class DomAdapter {
         `compoze_op_record_size() = ${wasmExports.compoze_op_record_size()}, expected ${OP_SIZE}`,
       );
     }
-    if (wasmExports.compoze_abi_version() !== 1) {
+    if (wasmExports.compoze_abi_version() !== 2) {
       throw new Error(
-        `compoze_abi_version() = ${wasmExports.compoze_abi_version()}, expected 1`,
+        `compoze_abi_version() = ${wasmExports.compoze_abi_version()}, expected 2`,
       );
     }
     /** @type {Map<number, {kind:number, outer:Element, inner:Element, control:Element, childIds:number[], desiredValue?:string}>} */
@@ -179,6 +180,31 @@ export class DomAdapter {
         this.entry(node).outer.remove();
         const i = p.childIds.indexOf(node);
         if (i >= 0) p.childIds.splice(i, 1);
+        break;
+      }
+      case OP_MOVE_CHILD: {
+        // Same-parent reorder; index is against the child list AFTER the
+        // node's own removal. The element instance MUST survive — that
+        // state preservation (focus, caret, scroll) is the op's contract.
+        const p = this.entry(parent);
+        const c = this.entry(node);
+        const i = p.childIds.indexOf(node);
+        if (i >= 0) p.childIds.splice(i, 1);
+        p.childIds.splice(index, 0, node);
+        // moveBefore (Chrome 133+) moves atomically, preserving focus and
+        // selection; insertBefore of an attached node is the universal
+        // fallback (element identity, input value, scroll offsets survive;
+        // focus may blur). The wire index is post-removal, but both APIs
+        // take a still-attached reference element — so resolve it against
+        // the child list WITH the moved element filtered out, which IS the
+        // post-removal view.
+        const ref =
+          Array.from(p.inner.children).filter((el) => el !== c.outer)[index] ?? null;
+        if (typeof p.inner.moveBefore === "function") {
+          p.inner.moveBefore(c.outer, ref);
+        } else {
+          p.inner.insertBefore(c.outer, ref);
+        }
         break;
       }
       case OP_SET_PROP_STR:

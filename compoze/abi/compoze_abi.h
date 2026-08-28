@@ -30,6 +30,9 @@
  *     in the stream;
  *   - destroy_node is RECURSIVE (drop the whole subtree) and arrives only
  *     after the node was removed from its parent (or re-rooted away);
+ *   - move_child is SAME-PARENT only, its index is against the child list
+ *     AFTER the node's own removal, and the host must keep the same
+ *     native widget instance (state preservation is the op's contract);
  *   - strings are NOT NUL-terminated: (str_off, str_len) from the start
  *     of the drained buffer. g_strndup / "%.*s" / TextDecoder.decode.
  */
@@ -47,7 +50,7 @@ extern "C" {
 
 /* ---- protocol identity -------------------------------------------------- */
 
-uint32_t compoze_abi_version(void);    /* 1 */
+uint32_t compoze_abi_version(void);    /* 2 (v2: move_child is emitted) */
 uint32_t compoze_op_record_size(void); /* 32 — assert at startup */
 
 #define COMPOZE_MAGIC 0x315A5043u /* "CPZ1" little-endian */
@@ -92,8 +95,12 @@ typedef enum compoze_opcode {
     COMPOZE_OP_SET_PROP_INT = 6, /* node, key, ival */
     COMPOZE_OP_SET_PROP_BOOL = 7,/* node, key, ival in {0,1} */
     COMPOZE_OP_SET_ROOT = 8,     /* node: attach to the window/root container */
-    /* 11 = move_child: reserved, never emitted by v0 (reorders are
-     * remove+insert; the moved subtree loses host-side state). */
+    /* abi v2: detach `node` from its current position in `parent`'s child
+     * list and re-insert it at `index`, where `index` is interpreted
+     * against the list AFTER the removal. Same-parent only. The host MUST
+     * keep the same native widget instance — preserving its state (focus,
+     * caret, scroll) is this op's entire contract vs remove+insert. */
+    COMPOZE_OP_MOVE_CHILD = 11,  /* parent, node, index (post-removal) */
 } compoze_opcode;
 
 typedef enum compoze_event_kind {

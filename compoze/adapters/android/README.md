@@ -57,6 +57,15 @@ packaging the `.so` per-ABI into `jniLibs/`, and — the largest gap —
 
 `enabled` → `.isEnabled` on whichever control kind carries it.
 
+## move_child (abi v2)
+
+Same-parent reorder, wire index post-removal. LinearLayout has no move
+API, so the sketch does `removeView` + `addView(view, index)` on the SAME
+View instance — EditText text and scroll positions are preserved; focus
+may drop across the unparent. (Sketch-level like the rest of
+`CompozeAndroidView.kt`; the Java decode layer's MOVE_CHILD arm *is*
+host-verified via `Verify.java`.)
+
 ## The guard this platform does NOT need
 
 Same finding as UIKit (`../uikit/README.md`): setting a View's value

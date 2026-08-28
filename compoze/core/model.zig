@@ -94,6 +94,21 @@ pub const MockTree = struct {
                     _ = parent.children.orderedRemove(idx);
                     child.parent = 0;
                 },
+                @intFromEnum(ops.Opcode.move_child) => {
+                    const child = try self.get(op.node);
+                    if (child.parent != op.parent) return error.NotAChild;
+                    const parent = try self.get(op.parent);
+                    const idx = std.mem.indexOfScalar(u32, parent.children.items, op.node) orelse return error.NotAChild;
+                    // The wire index is against the list AFTER the node's
+                    // own removal, so the valid range is 0 ..= len-1 —
+                    // checked BEFORE mutating, so a rejected frame leaves
+                    // the mock untouched (check-then-mutate, like the
+                    // other arms).
+                    if (op.index >= parent.children.items.len) return error.BadIndex;
+                    _ = parent.children.orderedRemove(idx);
+                    try parent.children.insert(self.alloc, op.index, op.node);
+                    // child.parent unchanged: move_child is same-parent only.
+                },
                 @intFromEnum(ops.Opcode.set_prop_str) => {
                     if (op.str_off < 16 or @as(u64, op.str_off) + op.str_len > buf.len) return error.StringOutOfRange;
                     const n = try self.get(op.node);
@@ -238,6 +253,74 @@ test "validator rejects each malformed frame it claims to reject" {
         try b.removeChild(2, 3);
         try testing.expectError(error.NotAChild, m.apply(try b.bytes()));
     }
+    // move_child of an unknown node
+    {
+        var m = MockTree.init(testing.allocator);
+        defer m.deinit();
+        b.clear();
+        try b.createNode(1, 0);
+        try b.moveChild(1, 9, 0);
+        try testing.expectError(error.UnknownNode, m.apply(try b.bytes()));
+    }
+    // move_child with the wrong parent (cross-parent moves are a
+    // protocol violation: move_child is same-parent only)
+    {
+        var m = MockTree.init(testing.allocator);
+        defer m.deinit();
+        b.clear();
+        try b.createNode(1, 0);
+        try b.createNode(2, 0);
+        try b.createNode(3, 4);
+        try b.insertChild(1, 3, 0);
+        try b.moveChild(2, 3, 0);
+        try testing.expectError(error.NotAChild, m.apply(try b.bytes()));
+    }
+    // move_child with index == len: the wire index is post-removal, so
+    // the valid range is 0 ..= len-1
+    {
+        var m = MockTree.init(testing.allocator);
+        defer m.deinit();
+        b.clear();
+        try b.createNode(1, 0);
+        try b.createNode(2, 4);
+        try b.createNode(3, 4);
+        try b.insertChild(1, 2, 0);
+        try b.insertChild(1, 3, 1);
+        try b.moveChild(1, 3, 2);
+        try testing.expectError(error.BadIndex, m.apply(try b.bytes()));
+    }
+}
+
+test "move_child reorders in place and keeps the node record" {
+    var m = MockTree.init(testing.allocator);
+    defer m.deinit();
+    var b = ops.OpBuffer.init(testing.allocator);
+    defer b.deinit();
+
+    try b.createNode(1, @intFromEnum(NodeKind.column));
+    try b.createNode(2, @intFromEnum(NodeKind.text));
+    try b.setPropStr(2, @intFromEnum(PropKey.value), "a");
+    try b.createNode(3, @intFromEnum(NodeKind.text));
+    try b.setPropStr(3, @intFromEnum(PropKey.value), "b");
+    try b.createNode(4, @intFromEnum(NodeKind.text));
+    try b.setPropStr(4, @intFromEnum(PropKey.value), "c");
+    try b.insertChild(1, 2, 0);
+    try b.insertChild(1, 3, 1);
+    try b.insertChild(1, 4, 2);
+    try b.setRoot(1);
+    try m.apply(try b.bytes());
+
+    // [a,b,c] -> move c to the front -> [c,a,b]
+    b.clear();
+    try b.moveChild(1, 4, 0);
+    try m.apply(try b.bytes());
+
+    const root = m.nodes.getPtr(1).?;
+    try testing.expectEqualSlices(u32, &.{ 4, 2, 3 }, root.children.items);
+    // The moved node's record (its props, its identity) survived — the
+    // whole point of move_child vs remove+insert.
+    try testing.expectEqualStrings("c", m.nodes.getPtr(4).?.str_props.get(.value).?);
+    try testing.expectEqual(@as(u32, 1), m.nodes.getPtr(4).?.parent);
 }
 
 test "a well-formed frame builds the expected structure" {

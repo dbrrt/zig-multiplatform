@@ -30,6 +30,7 @@ public final class Verify {
      * here cannot hide behind a matching bug in the thing being tested. */
     static final class MiniTree {
         private final Map<Integer, String> labelText = new HashMap<>();
+        private final Map<Integer, java.util.List<Integer>> children = new HashMap<>();
         private Integer buttonNode;
         private Integer root;
 
@@ -38,9 +39,23 @@ public final class Verify {
                 switch (op.opcode) {
                     case CREATE_NODE:
                         if (op.key == CompozeCore.NodeKind.BUTTON.wire) buttonNode = op.node;
+                        children.put(op.node, new java.util.ArrayList<>());
                         break;
                     case SET_PROP_STR:
                         if (op.key == CompozeCore.PropKey.VALUE.wire) labelText.put(op.node, op.str);
+                        break;
+                    case INSERT_CHILD:
+                        children.get(op.parent).add(op.index, op.node);
+                        break;
+                    case REMOVE_CHILD:
+                        children.get(op.parent).remove(Integer.valueOf(op.node));
+                        break;
+                    case MOVE_CHILD:
+                        // Same splice a real adapter does: remove, then
+                        // re-insert at the wire index (post-removal by
+                        // contract).
+                        children.get(op.parent).remove(Integer.valueOf(op.node));
+                        children.get(op.parent).add(op.index, op.node);
                         break;
                     case SET_ROOT:
                         root = op.node;
@@ -54,6 +69,7 @@ public final class Verify {
         String textOf(int node) { return labelText.get(node); }
         Integer button() { return buttonNode; }
         Integer root() { return root; }
+        java.util.List<Integer> childrenOf(int node) { return children.get(node); }
     }
 
     public static void main(String[] args) {
@@ -89,6 +105,26 @@ public final class Verify {
         // the same property core/runtime.zig's stale-event test asserts
         // natively.
         check(!core.dispatch(999_999, CompozeCore.EventKind.CLICK), "dispatch on an unknown node id is a no-op");
+
+        // move_child (abi v2): the counter app never reorders, so the
+        // decode/apply arm is exercised with a hand-constructed op list —
+        // identical in shape to what a real drain would feed an adapter.
+        check(CompozeCore.Opcode.fromWire(11) == CompozeCore.Opcode.MOVE_CHILD, "opcode 11 decodes as MOVE_CHILD");
+        MiniTree moveTree = new MiniTree();
+        int col = CompozeCore.NodeKind.COLUMN.wire;
+        int txt = CompozeCore.NodeKind.TEXT.wire;
+        moveTree.apply(List.of(
+            new CompozeCore.Op(CompozeCore.Opcode.CREATE_NODE, col, 1, 0, 0, 0, ""),
+            new CompozeCore.Op(CompozeCore.Opcode.CREATE_NODE, txt, 2, 0, 0, 0, ""),
+            new CompozeCore.Op(CompozeCore.Opcode.CREATE_NODE, txt, 3, 0, 0, 0, ""),
+            new CompozeCore.Op(CompozeCore.Opcode.CREATE_NODE, txt, 4, 0, 0, 0, ""),
+            new CompozeCore.Op(CompozeCore.Opcode.INSERT_CHILD, 0, 2, 1, 0, 0, ""),
+            new CompozeCore.Op(CompozeCore.Opcode.INSERT_CHILD, 0, 3, 1, 1, 0, ""),
+            new CompozeCore.Op(CompozeCore.Opcode.INSERT_CHILD, 0, 4, 1, 2, 0, ""),
+            new CompozeCore.Op(CompozeCore.Opcode.MOVE_CHILD, 0, 4, 1, 0, 0, "") // [2,3,4] -> [4,2,3]
+        ));
+        check(List.of(4, 2, 3).equals(moveTree.childrenOf(1)),
+              "move_child reorders the child vector (got " + moveTree.childrenOf(1) + ")");
 
         core.close();
 

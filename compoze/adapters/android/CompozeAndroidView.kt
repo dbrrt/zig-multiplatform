@@ -131,6 +131,7 @@ class CompozeAndroidView(
             CompozeCore.Opcode.DESTROY_NODE -> destroyRecursive(op.node)
             CompozeCore.Opcode.INSERT_CHILD -> insertChild(op.parent, op.node, op.index)
             CompozeCore.Opcode.REMOVE_CHILD -> removeChild(op.parent, op.node)
+            CompozeCore.Opcode.MOVE_CHILD -> moveChild(op.parent, op.node, op.index)
             CompozeCore.Opcode.SET_PROP_STR -> {
                 val key = CompozeCore.PropKey.fromWire(op.key) ?: return
                 setPropStr(op.node, key, op.str)
@@ -282,6 +283,27 @@ class CompozeAndroidView(
 
         if (p.kind == CompozeCore.NodeKind.SELECT || c.kind == CompozeCore.NodeKind.OPTION) return
         c.outer?.let { p.inner?.removeView(it) }
+    }
+
+    /** move_child (abi v2): same-parent reorder; the wire index is against
+     * the child list AFTER the node's own removal, and the View instance
+     * must survive. LinearLayout has no move API, so remove+addView on the
+     * SAME instance: EditText text and scroll positions are preserved;
+     * focus may drop across the unparent (documented in the README). */
+    private fun moveChild(parentId: Int, childId: Int, index: Int) {
+        val p = nodes[parentId] ?: return
+        val c = nodes[childId] ?: return
+        p.children.remove(childId)
+        p.children.add(index.coerceAtMost(p.children.size), childId)
+
+        if (p.kind == CompozeCore.NodeKind.SELECT || c.kind == CompozeCore.NodeKind.OPTION) {
+            refreshSelectTitle(p) // options carry no view; nothing else to move
+            return
+        }
+        val inner = p.inner ?: return
+        val view = c.outer ?: return
+        inner.removeView(view)
+        inner.addView(view, index)
     }
 
     // ---- op: destroy_node ---------------------------------------------------

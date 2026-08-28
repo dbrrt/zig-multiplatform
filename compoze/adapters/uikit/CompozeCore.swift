@@ -33,6 +33,10 @@ public struct CompozeOp: Sendable {
         case setPropInt = 6
         case setPropBool = 7
         case setRoot = 8
+        /// abi v2: same-parent reorder — detach `node` from `parent`'s
+        /// child list and re-insert at `index` (interpreted AFTER the
+        /// removal), keeping the same native view instance.
+        case moveChild = 11
     }
 
     public let opcode: Opcode
@@ -93,8 +97,8 @@ public final class CompozeHandle {
     public init() {
         assert(compoze_op_record_size() == 32,
                "compoze_op_record_size() \(compoze_op_record_size()) != 32 — header/encoder drift")
-        assert(compoze_abi_version() == 1,
-               "compoze_abi_version() \(compoze_abi_version()) != 1 — rebuild against the new header")
+        assert(compoze_abi_version() == 2,
+               "compoze_abi_version() \(compoze_abi_version()) != 2 — rebuild against the new header")
         var h: compoze_handle = 0
         compoze_init(&h)
         handle = h

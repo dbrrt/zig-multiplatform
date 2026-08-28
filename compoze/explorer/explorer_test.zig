@@ -102,3 +102,34 @@ test "explorer: interactive stories update state and feed the actions log" {
     try d.dispatch("clear", .click, "", 0);
     try testing.expectEqual(@as(usize, 0), d.rt.state.log.items.len);
 }
+
+test "explorer: the keyed-reorder story rotates via move_child with stable node ids" {
+    var d = try Driver.init();
+    defer d.deinit();
+    _ = try d.rt.mount();
+    try d.sync();
+
+    // open the listItem entry (hosts the rotate story) and type into the
+    // rotating field so there is state worth preserving
+    try d.dispatch("listItem", .click, "", 0);
+    try d.dispatch("rot-field", .text_changed, "kept", 0);
+    const field_id = d.findByKey("rot-field").?.id;
+    const a_id = d.findByKey("rot-a").?.id;
+    const c_id = d.findByKey("rot-c").?.id;
+
+    // rotate three times: every frame is oracle-validated in sync(), so a
+    // malformed move_child (bad index, wrong parent, moved-while-detached)
+    // would fail here. Three rotations also bring the list back to its
+    // original order — a full cycle.
+    var i: u32 = 0;
+    while (i < 3) : (i += 1) {
+        try d.dispatch("rot!btn", .click, "", 0);
+        // node ids survive every rotation: the differ emitted moves,
+        // never destroy+create (a recreated node would get a fresh id)
+        try testing.expectEqual(field_id, d.findByKey("rot-field").?.id);
+        try testing.expectEqual(a_id, d.findByKey("rot-a").?.id);
+        try testing.expectEqual(c_id, d.findByKey("rot-c").?.id);
+        // and the field's value rode along
+        try testing.expectEqualStrings("kept", d.findByKey("rot-field").?.props.text_field.value);
+    }
+}

@@ -28,7 +28,7 @@ struct LinkSmoke {
             }
         }
 
-        check(compoze_abi_version() == 1, "compoze_abi_version() == 1")
+        check(compoze_abi_version() == 2, "compoze_abi_version() == 2")
         check(compoze_op_record_size() == 32, "compoze_op_record_size() == 32")
 
         let handle = CompozeHandle()

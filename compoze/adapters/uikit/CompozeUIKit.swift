@@ -140,6 +140,8 @@ public final class CompozeUIKit {
             insertChild(parentId: op.parent, childId: op.node, index: Int(op.index))
         case .removeChild:
             removeChild(parentId: op.parent, childId: op.node)
+        case .moveChild:
+            moveChild(parentId: op.parent, childId: op.node, index: Int(op.index))
         case .setPropStr:
             guard let key = CompozePropKey(rawValue: op.key) else { return }
             setPropStr(nodeId: op.node, key: key, value: op.str)
@@ -279,6 +281,27 @@ public final class CompozeUIKit {
             return
         }
         guard let inner = p.inner, let view = c.outer else { return }
+        inner.insertArrangedSubview(view, at: index)
+    }
+
+    /// move_child (abi v2): same-parent reorder; the wire index is against
+    /// the child list AFTER the node's own removal, and the view instance
+    /// MUST survive — that state preservation is the op's contract.
+    private func moveChild(parentId: UInt32, childId: UInt32, index: Int) {
+        guard let p = nodes[parentId], let c = nodes[childId] else { return }
+        if let i = p.children.firstIndex(of: childId) { p.children.remove(at: i) }
+        p.children.insert(childId, at: min(index, p.children.count))
+
+        if p.kind == .select || c.kind == .option {
+            rebuildSelect(p) // options carry no view; the menu rebuild IS the move
+            return
+        }
+        guard let inner = p.inner, let view = c.outer else { return }
+        // insertArrangedSubview of an ALREADY-arranged subview moves it in
+        // place — UIStackView documents this — so first-responder status
+        // and UITextField state survive. Do NOT call removeArrangedSubview
+        // first: that is exactly the state-losing path this op exists to
+        // avoid.
         inner.insertArrangedSubview(view, at: index)
     }
 

@@ -66,7 +66,13 @@ pub const Stories = @import("components/stories.zig").Stories;
 
 /// Bump when the wire protocol (op record layout, opcode/kind/prop-key
 /// values, event kinds) changes incompatibly. Hosts assert on it.
-pub const abi_version: u32 = 1;
+///
+/// v2: keyed reorders now emit move_child (opcode 11). Emitting a NEW
+/// opcode is incompatible even though the tables are append-only: the
+/// Swift and Java decoders silently skip unknown opcodes, so a v1 host
+/// fed a move would silently corrupt child order — exactly the failure
+/// this number exists to turn into a loud startup error.
+pub const abi_version: u32 = 2;
 
 test {
     _ = node;

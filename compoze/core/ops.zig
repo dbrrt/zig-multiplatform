@@ -25,8 +25,16 @@ pub const Opcode = enum(u16) {
     set_prop_int = 6, // node, key, ival
     set_prop_bool = 7, // node, key, ival in {0,1}
     set_root = 8, // node: the host attaches it to its window/root container
-    // 11 = move_child: RESERVED, never emitted by v0. Reorders are
-    // remove+insert (the moved subtree loses host-side state like focus).
+    // move_child (abi v2): detach `node` from its current position in
+    // `parent`'s child list and re-insert it at `index`, where `index` is
+    // interpreted against the list AFTER the removal. Same-parent only —
+    // the differ matches keyed children per parent, so a cross-parent
+    // move can never be wanted, and restricting the op keeps every
+    // adapter's implementation one vector splice plus one native reorder
+    // call. The host MUST keep the same native widget instance: that
+    // identity preservation (focus, caret, scroll position) is the entire
+    // contract of this op vs remove+insert.
+    move_child = 11,
     _,
 };
 
@@ -35,8 +43,8 @@ pub const Op = extern struct {
     opcode: u16, //  0
     key: u16, //  2  PropKey; NodeKind for create_node; else 0
     node: u32, //  4
-    parent: u32, //  8  insert_child/remove_child only
-    index: u32, // 12  insert_child only
+    parent: u32, //  8  insert_child/remove_child/move_child only
+    index: u32, // 12  insert_child/move_child only
     ival: i64, // 16  set_prop_int / set_prop_bool (0|1)
     str_off: u32, // 24  from buffer start; set_prop_str only
     str_len: u32, // 28
@@ -104,6 +112,9 @@ pub const OpBuffer = struct {
     }
     pub fn removeChild(self: *OpBuffer, parent: u32, id: u32) !void {
         try self.ops.append(self.alloc, .{ .opcode = @intFromEnum(Opcode.remove_child), .key = 0, .node = id, .parent = parent, .index = 0, .ival = 0, .str_off = 0, .str_len = 0 });
+    }
+    pub fn moveChild(self: *OpBuffer, parent: u32, id: u32, index: u32) !void {
+        try self.ops.append(self.alloc, .{ .opcode = @intFromEnum(Opcode.move_child), .key = 0, .node = id, .parent = parent, .index = index, .ival = 0, .str_off = 0, .str_len = 0 });
     }
     pub fn setPropStr(self: *OpBuffer, id: u32, key: u16, s: []const u8) !void {
         const off: u32 = @intCast(self.blob.items.len);

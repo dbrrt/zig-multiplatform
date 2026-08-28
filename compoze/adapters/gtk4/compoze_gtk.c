@@ -380,6 +380,57 @@ static void op_insert_child(CompozeGtk *ad, uint32_t parent_id, uint32_t child_i
     c->parent_id = parent_id;
 }
 
+/* move_child: same-parent reorder that MUST keep the widget instance —
+ * that state preservation (focus, caret, scroll) is the op's contract.
+ * The wire index is against the child list AFTER the node's own removal. */
+static void op_move_child(CompozeGtk *ad, uint32_t parent_id, uint32_t child_id,
+                          uint32_t index) {
+    CzNode *p = cz_lookup(ad, parent_id);
+    CzNode *c = cz_lookup(ad, child_id);
+    g_return_if_fail(p != NULL && c != NULL);
+
+    /* Splice the id out of the adapter's own vector FIRST, so the
+     * sibling resolved below is the true post-removal predecessor. */
+    for (guint k = 0; k < p->children->len; k++) {
+        if (GPOINTER_TO_UINT(g_ptr_array_index(p->children, k)) == child_id) {
+            g_ptr_array_remove_index(p->children, k);
+            break;
+        }
+    }
+    g_return_if_fail(index <= p->children->len);
+    g_ptr_array_insert(p->children, (gint)index, GUINT_TO_POINTER(child_id));
+
+    if (p->kind == COMPOZE_KIND_SELECT || c->kind == COMPOZE_KIND_OPTION) {
+        /* option -> select: data-only, the model rebuild IS the move. */
+        rebuild_select(ad, p);
+        return;
+    }
+
+    if (GTK_IS_LIST_BOX(p->inner)) {
+        /* GtkListBox has no reorder API: re-insert the row we created.
+         * Our extra ref keeps the row (and the wrapped widget instance,
+         * with its entry text etc.) alive across the unparent; keyboard
+         * focus may still drop — a GtkListBox limitation, documented in
+         * the README. */
+        g_object_ref(c->slot);
+        gtk_list_box_remove(GTK_LIST_BOX(p->inner), c->slot);
+        gtk_list_box_insert(GTK_LIST_BOX(p->inner), c->slot, (int)index);
+        g_object_unref(c->slot);
+    } else {
+        /* gtk_box_reorder_child_after does NOT unparent, so focus and
+         * caret survive — the whole reason move_child exists. Sibling
+         * from the (already spliced) child vector, like op_insert_child. */
+        GtkWidget *sibling = NULL;
+        if (index > 0) {
+            uint32_t prev_id = GPOINTER_TO_UINT(g_ptr_array_index(p->children, index - 1));
+            CzNode *prev = cz_lookup(ad, prev_id);
+            g_return_if_fail(prev != NULL);
+            sibling = prev->slot != NULL ? prev->slot : prev->outer;
+        }
+        gtk_box_reorder_child_after(GTK_BOX(p->inner), c->outer, sibling);
+    }
+}
+
 static void child_vector_remove(CzNode *p, uint32_t child_id) {
     for (guint i = 0; i < p->children->len; i++) {
         if (GPOINTER_TO_UINT(g_ptr_array_index(p->children, i)) == child_id) {
@@ -575,6 +626,9 @@ static void apply_op(CompozeGtk *ad, const uint8_t *buf, const compoze_op *op) {
     case COMPOZE_OP_REMOVE_CHILD:
         op_remove_child(ad, op->parent, op->node);
         break;
+    case COMPOZE_OP_MOVE_CHILD:
+        op_move_child(ad, op->parent, op->node, op->index);
+        break;
     case COMPOZE_OP_SET_PROP_STR: {
         /* Strings are NOT NUL-terminated: (str_off, str_len) from the
          * start of the drained buffer. Always g_strndup. */
@@ -635,8 +689,8 @@ CompozeGtk *compoze_gtk_attach(compoze_handle h, GtkWindow *win) {
     if (compoze_op_record_size() != 32)
         g_error("compoze_gtk: op record size %u != 32 — header/encoder drift",
                 compoze_op_record_size());
-    if (compoze_abi_version() != 1)
-        g_error("compoze_gtk: abi version %u != 1 — rebuild against the new header",
+    if (compoze_abi_version() != 2)
+        g_error("compoze_gtk: abi version %u != 2 — rebuild against the new header",
                 compoze_abi_version());
 
     CompozeGtk *ad = g_new0(CompozeGtk, 1);

@@ -27,6 +27,16 @@ check asserts on it). Defaults are never sent on create (`enabled=true`,
 `index.html` supplies the visual defaults; fresh elements already match the
 boolean ones.
 
+## move_child (abi v2)
+
+Same-parent reorder, wire index post-removal. The adapter uses
+`Element.moveBefore()` when the browser has it (Chrome 133+ — an atomic
+move preserving focus, selection, and iframe state) and falls back to
+`insertBefore` of the still-attached element (identity, input value, and
+scroll offsets survive; focus may blur). The reference element is
+resolved against the child list with the moved element filtered out —
+that filtered view *is* the post-removal list the wire index addresses.
+
 ## The fresh-DataView rule
 
 A **fresh** `DataView` over `exports.memory.buffer` is constructed on **every**

@@ -41,6 +41,18 @@ resolves to the node currently being inserted. GtkListBox parents use
 `gtk_list_box_insert(list, row, index)` directly. `destroy_node`
 recursion also walks this vector, never GTK's widget tree.
 
+## move_child (abi v2)
+
+Same-parent reorder, wire index post-removal. GtkBox parents use
+`gtk_box_reorder_child_after` — it never unparents, so **focus and caret
+survive** (the op's whole point). GtkListBox has no reorder API: the
+adapter refs the row, `gtk_list_box_remove` + `gtk_list_box_insert` — the
+row and wrapped widget instance survive (entry text intact) but keyboard
+focus may drop across the unparent. select/option children are data-only,
+so the model rebuild *is* the move. As with insert, the sibling resolves
+from the adapter's own child vector, spliced **before** resolution so
+`children[index-1]` is the true post-removal predecessor.
+
 ## The two mandatory guards
 
 1. **Signal blocking around every programmatic write.**

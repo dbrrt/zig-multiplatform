@@ -39,14 +39,29 @@ final class MiniTree {
     private var labelText: [UInt32: String] = [:]
     private var buttonNode: UInt32?
     private(set) var root: UInt32?
+    private(set) var children: [UInt32: [UInt32]] = [:]
 
     func apply(_ ops: [CompozeOp]) {
         for op in ops {
             switch op.opcode {
             case .createNode:
                 if op.key == CompozeNodeKind.button.rawValue { buttonNode = op.node }
+                children[op.node] = []
             case .setPropStr:
                 if op.key == CompozePropKey.value.rawValue { labelText[op.node] = op.str }
+            case .insertChild:
+                children[op.parent]?.insert(op.node, at: Int(op.index))
+            case .removeChild:
+                if let i = children[op.parent]?.firstIndex(of: op.node) {
+                    children[op.parent]?.remove(at: i)
+                }
+            case .moveChild:
+                // Same splice a real adapter does: remove, then re-insert
+                // at the wire index (which is post-removal by contract).
+                if let i = children[op.parent]?.firstIndex(of: op.node) {
+                    children[op.parent]?.remove(at: i)
+                    children[op.parent]?.insert(op.node, at: Int(op.index))
+                }
             case .setRoot:
                 root = op.node
             default:
@@ -64,7 +79,7 @@ struct Verify {
     static func main() {
         print("compoze_abi_version: \(compoze_abi_version())")
         print("compoze_op_record_size: \(compoze_op_record_size())")
-        check(compoze_abi_version() == 1, "compoze_abi_version() == 1")
+        check(compoze_abi_version() == 2, "compoze_abi_version() == 2")
         check(compoze_op_record_size() == 32, "compoze_op_record_size() == 32")
 
         let handle = CompozeHandle()
@@ -109,6 +124,26 @@ struct Verify {
         // the same property core/runtime.zig's stale-event test asserts
         // natively.
         check(!handle.dispatch(node: 999_999, kind: .click), "dispatch on an unknown node id is a no-op")
+
+        // move_child (abi v2): the counter app never reorders, so the
+        // decode/apply arm is exercised with a hand-constructed op list —
+        // identical in shape to what a real drain would feed an adapter.
+        check(CompozeOp.Opcode(rawValue: 11) == .moveChild, "opcode 11 decodes as moveChild")
+        let moveTree = MiniTree()
+        func op(_ opcode: CompozeOp.Opcode, key: UInt16 = 0, node: UInt32, parent: UInt32 = 0, index: UInt32 = 0) -> CompozeOp {
+            CompozeOp(opcode: opcode, key: key, node: node, parent: parent, index: index, ival: 0, str: "")
+        }
+        moveTree.apply([
+            op(.createNode, key: CompozeNodeKind.column.rawValue, node: 1),
+            op(.createNode, key: CompozeNodeKind.text.rawValue, node: 2),
+            op(.createNode, key: CompozeNodeKind.text.rawValue, node: 3),
+            op(.createNode, key: CompozeNodeKind.text.rawValue, node: 4),
+            op(.insertChild, node: 2, parent: 1, index: 0),
+            op(.insertChild, node: 3, parent: 1, index: 1),
+            op(.insertChild, node: 4, parent: 1, index: 2),
+            op(.moveChild, node: 4, parent: 1, index: 0), // [2,3,4] -> [4,2,3]
+        ])
+        check(moveTree.children[1] == [4, 2, 3], "move_child reorders the child vector (got \(moveTree.children[1] ?? []))")
 
         print("")
         print(failures == 0 ? "All compoze Swift binding checks passed." : "SOME CHECKS FAILED.")

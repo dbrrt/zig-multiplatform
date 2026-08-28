@@ -100,10 +100,9 @@ The op record is 32 bytes, every field fixed-width little-endian:
 | `set_prop_int` (6) | `node`, `key`, `ival` |
 | `set_prop_bool` (7) | `node`, `key`, `ival` in {0,1} |
 | `set_root` (8) | `node`: attach to the window/root container |
+| `move_child` (11) | `parent`, `node`, `index`; same-parent reorder (abi v2) |
 
-(11 = `move_child` is reserved and never emitted by v0.)
-
-Four rules a host must follow — the Zig test oracle enforces all of them
+Five rules a host must follow — the Zig test oracle enforces all of them
 literally, so the stream is guaranteed well-formed:
 
 1. `create_node` (plus its `set_prop_*`s) arrives **before** any op that
@@ -113,7 +112,12 @@ literally, so the stream is guaranteed well-formed:
    list-insert semantics are correct.
 3. `destroy_node` is **recursive** (drop the whole subtree) and arrives
    only after the node was detached (`remove_child`, or re-rooted away).
-4. Strings are not NUL-terminated (above).
+4. `move_child` is **same-parent only**, its `index` is against the child
+   list **after** the node's own removal (so remove-then-insert semantics
+   are correct), and the host must keep the **same native widget
+   instance** — preserving its state (focus, caret, scroll) is the op's
+   entire contract vs remove+insert.
+5. Strings are not NUL-terminated (above).
 
 The drain contract:
 
@@ -265,9 +269,16 @@ and assert structure with no GUI. The counter's own test in
 - **No animation, no gestures, no focus management, no a11y** beyond what
   native widgets give for free (which, to be fair, is why the adapters
   target native widgets).
-- **No `move_child`.** Reorders are remove+insert, and the moved subtree
-  loses host-side state (focus, scroll position). The opcode value 11 is
-  reserved so adding it later is not a wire break.
+- ~~No `move_child`~~ — **since abi v2, keyed reorders emit `move_child`
+  (opcode 11)** and the moved widget instance survives with its state.
+  What each adapter preserves: GTK4 boxes keep focus and caret
+  (`gtk_box_reorder_child_after` never unparents); the DOM keeps
+  everything under `moveBefore` (Chrome 133+) and everything but focus
+  under the `insertBefore` fallback; UIKit keeps first-responder status
+  (`insertArrangedSubview` moves in place); GtkListBox rows and Android
+  Views survive re-insertion but may drop focus. The explorer's "keyed
+  reorder (rotate)" story is the live demo: type, rotate, the text and
+  caret stay.
 - **No virtualization.** A 10,000-row list creates 10,000 nodes.
 - **No components, no local state, no memoization.** One `view` function,
   one `State`. If your view is expensive, that is your problem to

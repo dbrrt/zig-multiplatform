@@ -4,9 +4,9 @@
 //!
 //! Matching rules, per parent:
 //!  - keyed children (all-or-nothing per parent, debug-asserted): a child
-//!    matches on (key, kind); a reorder is handled as remove+insert (v0
-//!    emits no move_child — moved subtrees lose host-side state like
-//!    focus, and no pane in the target demos reorders);
+//!    matches on (key, kind); a reorder emits move_child (abi v2) so the
+//!    host keeps the widget instance and its state (focus, caret, scroll)
+//!    — see diffKeyed for the greedy algorithm and why it beats LIS here;
 //!  - unkeyed children: positional, kind must agree, else replace.
 //!
 //! Canonical op order the host relies on (MockTree enforces it by applying
@@ -187,11 +187,29 @@ pub fn Differ(comptime Msg: type) type {
             }
         }
 
+        /// Greedy "bring the wanted child into position": for each new
+        /// position j, if the matching old child is not already at the
+        /// cursor, emit ONE move_child pulling it there. Deliberately not
+        /// LIS-minimal (which would emit the fewest moves): the greedy is
+        /// a small change to the merge loop and its correctness argument
+        /// is one sentence — after handling new position j, host positions
+        /// 0..j equal nc[0..j], by induction. A pathological rotate-by-one
+        /// costs n-1 moves instead of 1; UI lists here are small, and
+        /// dead simple beats clever (compoze/README.md).
         fn diffKeyed(parent: u32, oc: []const N, nc: []N, ids: *IdAllocator, out: *OpBuffer) DiffError!void {
+            // Old entries already consumed as the source of a move_child:
+            // the cursor skips them so no branch matches or deletes a
+            // moved child twice.
+            var moved = try std.DynamicBitSetUnmanaged.initEmpty(out.alloc, oc.len);
+            defer moved.deinit(out.alloc);
+
             var i: usize = 0; // old cursor
             var j: usize = 0; // new cursor
             var host_index: u32 = 0;
-            while (i < oc.len or j < nc.len) {
+            while (true) {
+                while (i < oc.len and moved.isSet(i)) i += 1;
+                if (i >= oc.len and j >= nc.len) break;
+
                 if (i < oc.len and j < nc.len and matches(&oc[i], &nc[j])) {
                     try patch(&oc[i], &nc[j], ids, out);
                     i += 1;
@@ -203,19 +221,25 @@ pub fn Differ(comptime Msg: type) type {
                     try out.removeChild(parent, oc[i].id);
                     try destroySubtree(&oc[i], ids, out);
                     i += 1;
-                } else if (j < nc.len and (i >= oc.len or !keyInRest(&nc[j], oc[i..]))) {
-                    // new[j] is a genuine insertion.
+                } else if (findUnmovedMatch(&nc[j], oc, i, &moved)) |m| {
+                    // new[j]'s node exists later in old: a reorder. Emitting
+                    // host_index as the wire index is correct precisely
+                    // because it is the post-removal index: positions
+                    // 0..host_index-1 already equal nc[0..j] (the loop
+                    // invariant), and the moved node sits at some host
+                    // position >= host_index, so removing it shifts nothing
+                    // below host_index.
+                    try out.moveChild(parent, oc[m].id, host_index);
+                    moved.set(m);
+                    try patch(&oc[m], &nc[j], ids, out);
+                    j += 1;
+                    host_index += 1;
+                } else {
+                    // new[j] is a genuine insertion (no unmoved old match).
                     try createSubtree(&nc[j], ids, out);
                     try out.insertChild(parent, nc[j].id, host_index);
                     j += 1;
                     host_index += 1;
-                } else {
-                    // Both exist later: a reorder. v0 policy — treat old[i]
-                    // as removed; when its key comes up again in new it is
-                    // recreated fresh (documented state loss).
-                    try out.removeChild(parent, oc[i].id);
-                    try destroySubtree(&oc[i], ids, out);
-                    i += 1;
                 }
             }
         }
@@ -225,6 +249,18 @@ pub fn Differ(comptime Msg: type) type {
                 if (matches(needle, h) or matches(h, needle)) return true;
             }
             return false;
+        }
+
+        /// First not-yet-moved old entry at or after `from` matching
+        /// `needle`. Excluding moved entries matters with duplicate keys:
+        /// an old child already consumed as a move source must not be
+        /// matched twice.
+        fn findUnmovedMatch(needle: *const N, oc: []const N, from: usize, moved: *const std.DynamicBitSetUnmanaged) ?usize {
+            var m = from;
+            while (m < oc.len) : (m += 1) {
+                if (!moved.isSet(m) and matches(&oc[m], needle)) return m;
+            }
+            return null;
         }
 
         fn assertHomogeneousKeys(oc: []const N, nc: []const N) void {

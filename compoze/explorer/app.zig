@@ -18,6 +18,7 @@ pub const Msg = enum {
     story_text,
     story_toggle,
     story_select,
+    story_rotate,
     clear_log,
 };
 
@@ -35,6 +36,7 @@ pub const State = struct {
     flag_a: bool = true,
     flag_b: bool = false,
     selection: []const u8 = "usd", // option ids are static catalog strings
+    rotation: u32 = 0, // the keyed-reorder story's rotation count
     log: std.ArrayListUnmanaged(LogLine) = .empty,
     seq: u32 = 0,
 };
@@ -83,6 +85,10 @@ pub fn update(state: *State, msg: Msg, ev: compoze.Event) void {
             }
             logLine(state, "{s}: selected \"{s}\"", .{ key, ev.text });
         },
+        .story_rotate => {
+            state.rotation +%= 1;
+            logLine(state, "{s}: rotated (x{d})", .{ key, state.rotation });
+        },
         .clear_log => {
             for (state.log.items) |line| state.alloc.free(line.text);
             state.log.clearRetainingCapacity();
@@ -96,10 +102,12 @@ pub fn view(c: *C, state: *const State) N {
         .flag_a = state.flag_a,
         .flag_b = state.flag_b,
         .selection = state.selection,
+        .rotation = state.rotation,
         .on_action = .story_action,
         .on_text = .story_text,
         .on_toggle = .story_toggle,
         .on_select = .story_select,
+        .on_rotate = .story_rotate,
     };
 
     // nav: one keyed button per component

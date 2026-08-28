@@ -38,6 +38,14 @@ switch in `CompozeUIKit.swift` is unverified by a compiler.
 `enabled` → `.isEnabled` on whichever control kind carries it (button,
 text field, the toggle's switch).
 
+## move_child (abi v2)
+
+Same-parent reorder, wire index post-removal. `insertArrangedSubview(_:at:)`
+of an **already-arranged** subview moves it in place — UIStackView
+documents this — so first-responder status and UITextField state survive.
+The adapter deliberately never calls `removeArrangedSubview` first: that
+is exactly the state-losing path move_child exists to avoid.
+
 ## The guard this platform does NOT need
 
 GTK's `block_handlers`/`unblock_handlers` exists because

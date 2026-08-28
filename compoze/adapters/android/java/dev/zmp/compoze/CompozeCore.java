@@ -67,7 +67,11 @@ public final class CompozeCore implements AutoCloseable {
 
     public enum Opcode {
         CREATE_NODE(1), DESTROY_NODE(2), INSERT_CHILD(3), REMOVE_CHILD(4),
-        SET_PROP_STR(5), SET_PROP_INT(6), SET_PROP_BOOL(7), SET_ROOT(8);
+        SET_PROP_STR(5), SET_PROP_INT(6), SET_PROP_BOOL(7), SET_ROOT(8),
+        /** abi v2: same-parent reorder — detach {@code node} from
+         * {@code parent}'s child list and re-insert at {@code index}
+         * (interpreted AFTER the removal), keeping the same View instance. */
+        MOVE_CHILD(11);
 
         public final int wire;
         Opcode(int wire) { this.wire = wire; }
@@ -140,8 +144,8 @@ public final class CompozeCore implements AutoCloseable {
     public CompozeCore() {
         if (opRecordSize() != 32)
             throw new IllegalStateException("compoze_op_record_size() " + opRecordSize() + " != 32 — header/decoder drift");
-        if (abiVersion() != 1)
-            throw new IllegalStateException("compoze_abi_version() " + abiVersion() + " != 1 — rebuild against the new header");
+        if (abiVersion() != 2)
+            throw new IllegalStateException("compoze_abi_version() " + abiVersion() + " != 2 — rebuild against the new header");
         long h = nativeInit();
         if (h == -1) throw new OutOfMemoryError("compoze_init failed");
         this.handle = h;

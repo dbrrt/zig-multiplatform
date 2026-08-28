@@ -84,6 +84,22 @@ test("fake-dom: listeners and fire()", () => {
   assert.equal(seen[1], "Enter");
 });
 
+test("fake-dom: insertBefore of an ATTACHED child detaches first (a move)", () => {
+  // move_child leans on exactly this real-DOM behavior: insertBefore of a
+  // node that is already a child re-inserts the same instance.
+  const d = createDocument();
+  const parent = d.createElement("div");
+  const a = d.createElement("span");
+  const b = d.createElement("span");
+  const c = d.createElement("span");
+  parent.appendChild(a);
+  parent.appendChild(b);
+  parent.appendChild(c);
+  parent.insertBefore(c, a); // move c to the front
+  assert.deepEqual(parent.children, [c, a, b]);
+  assert.equal(c.parentNode, parent);
+});
+
 test("fake-dom: classList add/remove/contains", () => {
   const d = createDocument();
   const el = d.createElement("div");
@@ -94,6 +110,49 @@ test("fake-dom: classList add/remove/contains", () => {
   el.classList.remove("cz-err");
   assert.ok(!el.classList.contains("cz-err"));
   assert.equal(el.className, "cz-text");
+});
+
+// ---- adapter op-application tests (no wasm needed) ---------------------------
+// The counter app never reorders, so move_child is exercised by driving
+// applyOp directly with stub exports — the decode/apply arm is identical
+// to what a real drain feeds it.
+
+function makeStubAdapter() {
+  const stubExports = {
+    compoze_op_record_size: () => 32,
+    compoze_abi_version: () => 2,
+  };
+  const doc = createDocument();
+  const root = doc.createElement("div");
+  const adapter = new DomAdapter(stubExports, root, 0n, doc);
+  return { adapter, root };
+}
+
+test("move_child reorders in place and keeps the element instance", () => {
+  const { adapter } = makeStubAdapter();
+  const KIND_COLUMN = 0;
+  const KIND_TEXT = 4;
+  adapter.applyOp(1, KIND_COLUMN, 10, 0, 0, 0n, () => ""); // create column
+  for (const id of [11, 12, 13]) adapter.applyOp(1, KIND_TEXT, id, 0, 0, 0n, () => "");
+  adapter.applyOp(3, 0, 11, 10, 0, 0n, () => ""); // insert a @0
+  adapter.applyOp(3, 0, 12, 10, 1, 0n, () => ""); // insert b @1
+  adapter.applyOp(3, 0, 13, 10, 2, 0n, () => ""); // insert c @2
+  const parent = adapter.nodes.get(10);
+  const cBefore = adapter.nodes.get(13).outer;
+
+  adapter.applyOp(11, 0, 13, 10, 0, 0n, () => ""); // move c to the front
+  assert.deepEqual(parent.childIds, [13, 11, 12]);
+  assert.deepEqual(
+    parent.inner.children.map((el) => Number(el.dataset.czId)),
+    [13, 11, 12],
+  );
+  // The element instance survived — the state-preservation contract,
+  // observable here as object identity.
+  assert.equal(parent.inner.children[0], cBefore);
+
+  adapter.applyOp(11, 0, 13, 10, 2, 0n, () => ""); // and back to the end
+  assert.deepEqual(parent.childIds, [11, 12, 13]);
+  assert.equal(parent.inner.children[2], cBefore);
 });
 
 // ---- wasm-backed adapter tests ----------------------------------------------
