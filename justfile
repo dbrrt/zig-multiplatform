@@ -53,13 +53,33 @@ compoze-ledger:
 compoze-explorer:
     ./tools/zmp compoze-desktop --run-explorer
 
+# compoze: build the web demos and run the Node DOM-adapter test against the wasm
+compoze-web:
+    ./tools/zmp compoze-web
+
 # compoze: stage the web demos and serve them on :8731
 compoze-web-serve:
     ./tools/zmp compoze-web-serve
 
+# compoze: compile + run the Swift decode layer against all three demo apps (needs swiftc)
+compoze-swift-test:
+    ./tools/zmp compoze-swift-test
+
+# compoze: run the JNI bridge + Java decode layer on a desktop JVM (needs a JDK)
+compoze-android-test:
+    ./tools/zmp compoze-android-test
+
 # Compile the iOS Swift binding and run its console sample against the native static lib
 swift-test:
     ./tools/zmp swift-test
+
+# Compile + run the GENERATED Swift binding against the native static lib (needs swiftc)
+swift-generated-test:
+    ./tools/zmp swift-generated-test
+
+# Compile the generated Kotlin to .class files (needs kotlinc; type-check only)
+kotlin-check:
+    ./tools/zmp kotlin-check
 
 # Run the benchmark suite (ReleaseFast): HandleTable, EventLoop, http clients
 bench:
@@ -68,6 +88,18 @@ bench:
 # Build & run the zmp.store wasm host-import probe
 store-test:
     ./tools/zmp store-test
+
+# Build & run the zmp.store real WASI file-I/O probe
+wasi-store-test:
+    ./tools/zmp wasi-store-test
+
+# Build & run the zmp.log wasm host-import probe
+log-test:
+    ./tools/zmp log-test
+
+# Build & run the zmp.crypto.randomBytes wasm host-import probe
+random-test:
+    ./tools/zmp random-test
 
 # Build the wasm target and run it end-to-end in Node
 web-test:
@@ -88,6 +120,10 @@ bindings-wasm32:
 # Generate bindings for one target: ts | swift | kotlin | all
 gen TARGET:
     ./tools/zmp gen {{TARGET}}
+
+# Regenerate all bindings into a temp dir and fail if any drifts from the checked-in copy
+gen-check:
+    ./tools/zmp gen --check
 
 # Scaffold a standalone ZMP project at DIR
 init NAME DIR:

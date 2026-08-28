@@ -34,15 +34,15 @@ const counter = await Counter.create();
 await counter.increment(1n);
 console.log(await counter.value()); // 1n`;
 
-export const swiftSample = `// Generated/Counter.generated.swift — types generated today;
-// method bodies still call the C ABI by hand.
+export const swiftSample = `// Generated/Counter.generated.swift — types AND
+// marshaling bodies generated; run against the real core in CI.
 let counter = try Counter()
-try counter.increment(by: 1)
-print(counter.value()) // 1`;
+try counter.increment(1)
+print(try counter.value()) // 1`;
 
-export const kotlinSample = `// Generated/Counter.generated.kt — same state as Swift:
-// generated types, hand-wired JNI calls.
-val counter = Counter()
+export const kotlinSample = `// Generated/Counter.generated.kt — generated types and
+// bodies over a flattened JNI surface; kotlinc-checked, not yet executed.
+val counter = Counter.create()
 counter.increment(1)
 println(counter.value()) // 1`;
 
@@ -64,7 +64,7 @@ export const platformTabs: PlatformTab[] = [
     build: 'zig build matrix   # → zig-out/targets/android-aarch64/',
     code: kotlinSample,
     lang: 'Kotlin',
-    status: 'Core cross-compiles. Generated Kotlin types. Generated call bodies: not yet — the C ABI works today.',
+    status: 'Core cross-compiles. Kotlin types and bodies both generated (kotlinc-checked in CI); execution awaits generated JNI glue — the C ABI works today.',
   },
   {
     id: 'ios',
@@ -73,7 +73,7 @@ export const platformTabs: PlatformTab[] = [
     build: 'zig build matrix   # → zig-out/targets/ios-aarch64/',
     code: swiftSample,
     lang: 'Swift',
-    status: 'Core cross-compiles. Generated Swift types. Generated call bodies: not yet — the C ABI works today.',
+    status: 'Core cross-compiles. Swift types and bodies both generated — the generated binding is compiled and RUN against the native core in CI.',
   },
   {
     id: 'windows',

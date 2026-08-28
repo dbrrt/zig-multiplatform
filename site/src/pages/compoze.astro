@@ -1,0 +1,232 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SectionHeading from '../components/SectionHeading.astro';
+import StatusPill from '../components/StatusPill.astro';
+
+// Every claim below is checked against the repo (compoze/), not the
+// README about it — the same discipline as the rest of the site.
+
+const kinds = [
+  { kind: 'column / row', props: 'spacing (6), padding (0)' },
+  { kind: 'scroll', props: '—' },
+  { kind: 'section', props: 'title' },
+  { kind: 'text', props: 'value, style (body / heading / mono / err / muted)' },
+  { kind: 'button', props: 'label, enabled, tone (normal / primary / destructive)' },
+  { kind: 'text_field', props: 'value, placeholder, keyboard, enabled' },
+  { kind: 'toggle', props: 'label, checked, enabled' },
+  { kind: 'select', props: 'selected_id (a stable id, never an index)' },
+  { kind: 'option', props: 'option_id, label — data-only children of select' },
+];
+
+const adapters = [
+  {
+    name: 'Linux / GTK4',
+    file: 'adapters/gtk4/compoze_gtk.c',
+    status: 'real',
+    note: 'Real GTK4 widgets; three demo apps (counter, ledger, component explorer) build as native executables. Signal-blocking and caret-preservation guards where GTK re-fires its own change signals.',
+  },
+  {
+    name: 'Web / DOM',
+    file: 'adapters/web/compoze-dom.mjs',
+    status: 'real',
+    note: 'Real DOM elements over the real wasm32-freestanding binary — tested headlessly in Node against a hand-written fake DOM, and served as three browser demo pages. moveBefore() for state-preserving reorders where the browser has it.',
+  },
+  {
+    name: 'iOS / UIKit',
+    file: 'adapters/uikit/',
+    status: 'partial',
+    note: 'The Swift decode layer (CompozeCore.swift) is compiled and RUN on the Linux host against all three demo apps (zig build compoze-swift-test). The UIKit widget layer is swiftc -parse checked only — no Apple SDK exists in this repo.',
+  },
+  {
+    name: 'Android / JNI',
+    file: 'adapters/android/',
+    status: 'partial',
+    note: 'The JNI bridge and Java decode layer are compiled and RUN on a desktop JVM against a host-built .so (zig build compoze-android-test). The Kotlin View layer is a sketch no compiler in this repo has seen — the honest lowest bar, stated in its README.',
+  },
+];
+---
+<BaseLayout title="Compoze" description="compoze: one Zig view function, ten node kinds, real native widgets on every platform — the UI library built on ZMP.">
+  <section class="page-hero">
+    <div class="container">
+      <div class="page-hero__meta label">Compoze / the UI library</div>
+      <h1>One view function.<br />Ten node kinds.<br />Real native widgets.</h1>
+      <p class="page-hero__lede">
+        You write <code>view(state) → tree</code> in Zig. compoze rebuilds it every frame, diffs
+        it against the retained tree, and hands each platform a flat byte buffer of mutation ops.
+        A thin adapter — a few hundred lines, not a framework — applies them to real widgets.
+      </p>
+    </div>
+  </section>
+
+  <hr class="rule" />
+
+  <section class="section">
+    <div class="container">
+      <SectionHeading index="§01" eyebrow="the model" title="Rebuild, diff, pull" />
+      <div class="prose">
+        <p>
+          Three architectural choices, each picked because it is the simple one. A
+          <strong>runtime tree with thin native adapters</strong> (the React Native shape minus
+          the bridge): an adapter maps ten node kinds onto native widgets and is done — no
+          codegen step per platform, no pixel renderer needing its own layout engine and a11y
+          layer. <strong>Rebuild + diff</strong> (the Elm shape): no dirty flags, no compiler
+          plugin; an unchanged frame provably emits zero ops (tested), so an idle 50&nbsp;ms
+          pump costs microseconds.
+        </p>
+        <p>
+          And a <strong>pull-only protocol</strong>: the host calls in and reads bytes out;
+          compoze never invokes a host callback, ever. Not aesthetics — the ledger's
+          callback ABI fires listeners while the core holds the handle's non-recursive lock,
+          and that deadlocked a real GTK host on day one. A wasm host can't supply C function
+          pointers at all. Pull-only closes both by construction: there is no re-entrancy rule
+          for adapter authors because there is no re-entrancy.
+        </p>
+        <p>
+          The wire format is one buffer per drain — a 16-byte header, 32-byte op records with
+          <em>no pointers, only fixed-width little-endian integers</em> (byte-identical on wasm32
+          and every 64-bit target; this repo shipped the pointer-width bug this closes), and a
+          UTF-8 string blob. Keyed reorders emit <code>move_child</code> (abi v2), so the moved
+          widget keeps its focus, caret, and scroll state.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule" />
+
+  <section class="section section--paper">
+    <div class="container">
+      <SectionHeading index="§02" eyebrow="the vocabulary" title="10 kinds, closed" />
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>kind</th><th>props (styling is semantic tokens only — no raw colors, fonts, or themes)</th></tr>
+          </thead>
+          <tbody>
+            {kinds.map((k) => (
+              <tr>
+                <td><code>{k.kind}</code></td>
+                <td>{k.props}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p class="matrix__note">
+        Platform divergences are resolved in the vocabulary so they never reach the wire:
+        there is no error-text kind (it's <code>text</code> with <code>style = err</code>), no
+        numeric-input kind (a <code>text_field</code> with a keyboard hint), and selection
+        crosses as a stable <code>option_id</code> string — never an index, because indexes
+        break on reorder.
+      </p>
+    </div>
+  </section>
+
+  <hr class="rule" />
+
+  <section class="section">
+    <div class="container">
+      <SectionHeading index="§03" eyebrow="adapters" title="One view, four platforms — verified unevenly, stated plainly" />
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>platform</th><th>status</th><th>what is actually verified</th></tr>
+          </thead>
+          <tbody>
+            {adapters.map((a) => (
+              <tr>
+                <td>{a.name}<br /><code class="path">{a.file}</code></td>
+                <td><StatusPill status={a.status} /></td>
+                <td>{a.note}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule" />
+
+  <section class="section section--paper">
+    <div class="container">
+      <SectionHeading index="§04" eyebrow="trust" title="How it's verified with no platform in the picture" />
+      <div class="prose">
+        <p>
+          The core's trust anchor runs in <code>zig build test</code> with no GUI and no
+          toolchain: exact-op-sequence table tests (the readable spec of the differ), and a
+          300-seed fuzz invariant — <code>apply(diff(A,&nbsp;B))</code> onto a tree holding A
+          must yield exactly B, where the applier is <code>MockTree</code>, an oracle written
+          before and independently of the differ that validates every op precondition. A diff
+          bug cannot hide behind a matching apply bug; the invariant has caught real ones.
+        </p>
+        <p>
+          On top of the primitives sits a component kit (11 components as pure Zig functions)
+          and a Storybook-lite explorer that is itself a compoze app — its headless test clicks
+          through the entire catalog with every frame oracle-validated, doubling as a
+          kitchen-sink sweep of the whole vocabulary. Run it: <code>just compoze-explorer</code>
+          (GTK4) or <code>just compoze-web-serve</code> (browser, where it is also the
+          phone-width story).
+        </p>
+      </div>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .page-hero {
+    position: relative;
+    padding: 5rem 0 4rem;
+    background:
+      radial-gradient(120% 90% at 88% 12%, rgba(247, 164, 29, 0.10), transparent 55%),
+      radial-gradient(140% 110% at 0% 0%, var(--paper) 0%, transparent 42%),
+      linear-gradient(180deg, #ffffff 0%, #fafaf8 100%);
+  }
+  .page-hero::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(60% 50% at 92% 18%, rgba(247, 164, 29, 0.06), transparent 70%);
+    mix-blend-mode: multiply;
+  }
+  .page-hero .container { position: relative; z-index: 1; }
+  .page-hero__meta { margin-bottom: 2rem; }
+  .page-hero h1 { margin-bottom: 1.5rem; }
+  .page-hero__lede { max-width: 44ch; font-size: 1.1rem; color: var(--text); }
+
+  .section { padding: 5rem 0; }
+  .section--paper { background: var(--paper); }
+
+  .prose { max-width: 46rem; }
+  .prose p { margin: 0 0 1.25rem; color: var(--text-dim); }
+  .prose p:last-child { margin-bottom: 0; }
+  .prose strong { color: var(--ink); }
+
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+  th {
+    text-align: left;
+    font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--ink);
+    padding: 0.75rem 1rem;
+    border-top: var(--rule) solid var(--ink);
+    border-bottom: var(--rule-thin) solid var(--ink);
+    white-space: nowrap;
+    font-weight: 700;
+  }
+  td {
+    padding: 0.85rem 1rem;
+    border-bottom: var(--rule-thin) solid var(--line);
+    vertical-align: top;
+    color: var(--text-dim);
+  }
+  td:first-child { color: var(--ink); }
+  tr:last-child td { border-bottom: var(--rule) solid var(--ink); }
+  .path { font-size: 0.78rem; color: var(--text-dim); }
+
+  .matrix__note { max-width: 46rem; margin-top: 1.75rem; font-size: 0.9rem; }
+</style>

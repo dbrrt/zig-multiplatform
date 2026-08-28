@@ -1,0 +1,70 @@
+# Hosted CI: runs the SAME fail-fast sweep `just ci` / `tools/zmp ci` runs
+# locally — the workflow installs toolchains and delegates; it is never a
+# second source of truth for what "passing" means. Steps whose toolchain
+# is missing are skipped by zmp ci itself (pkg-config/command -v guards),
+# so trimming an install step below degrades coverage instead of breaking
+# the build.
+name: ci
+on:
+  push:
+    branches: [main, compoze]
+  pull_request:
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          # Pinned to the exact version this repo develops against
+          # (build.zig.zon's minimum_zig_version) — zig moves fast enough
+          # between minors that "latest" would be a different compiler
+          # than every locally-verified result.
+          version: 0.16.0
+
+      - uses: actions/setup-node@v4
+        with:
+          # zmp package web strips types via node's stripTypeScriptTypes,
+          # which needs Node >= 22.6.
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          # compoze-android-test: build.zig only registers the step when
+          # javac is on PATH (findJniIncludeDirs).
+          distribution: temurin
+          java-version: 21
+
+      - name: Install GTK4 headers (enables the gtk + compoze-desktop compile steps)
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev
+
+      - name: Install Swift (enables swift-test, swift-generated-test, compoze-swift-test)
+        uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.0"
+
+      - name: Install kotlinc (enables kotlin-check; NOT preinstalled on the runner image)
+        run: |
+          curl -sSLo /tmp/kotlinc.zip https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip
+          sudo unzip -q /tmp/kotlinc.zip -d /opt
+          echo "/opt/kotlinc/bin" >> "$GITHUB_PATH"
+
+      - name: Format check
+        run: zig fmt --check runtime zmp-std examples compoze build.zig tools/genabi tools/gen-ts tools/gen-swift tools/gen-kotlin
+
+      - name: Full verification sweep (tools/zmp ci)
+        run: ./tools/zmp ci
+
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the presentation site
+        run: cd site && npm ci && npm run build

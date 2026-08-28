@@ -224,12 +224,14 @@ pub fn sleepMs(ms: u64) void {
             .userdata = 0,
             .u = .{
                 .tag = .CLOCK,
-                .u = .{ .clock = .{
-                    .id = .REALTIME,
-                    .timeout = ms * 1_000_000, // ms -> ns
-                    .precision = 0,
-                    .flags = 0, // relative timeout, not SUBSCRIPTION_CLOCK_ABSTIME
-                } },
+                .u = .{
+                    .clock = .{
+                        .id = .REALTIME,
+                        .timeout = ms * 1_000_000, // ms -> ns
+                        .precision = 0,
+                        .flags = 0, // relative timeout, not SUBSCRIPTION_CLOCK_ABSTIME
+                    },
+                },
             },
         };
         var ev: std.os.wasi.event_t = undefined;

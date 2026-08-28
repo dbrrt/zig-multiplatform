@@ -5,6 +5,7 @@ import StatusPill from '../components/StatusPill.astro';
 
 const modules = [
   { name: 'crypto', status: 'real', note: 'CSPRNG, SHA-256, HMAC. No external deps; own implementation, tested against known vectors.' },
+  { name: 'db', status: 'gap', note: 'Named on the roadmap (phase 04), unscoped beyond the name — needs a real external library (SQLite) this codebase does not yet link on any target.' },
   { name: 'http', status: 'partial', note: 'get() real (blocking by design); getAsync() fully non-blocking across connect, send, read — the EINPROGRESS/SO_ERROR dance included. Content-Length and chunked transfer-encoding both honored. Partial: plaintext-only (no TLS), and getAsync is Linux/Android-only (needs the epoll reactor).' },
   { name: 'log', status: 'real', note: 'Structured leveled logging, platform-appropriate sink.' },
   { name: 'serde', status: 'real', note: 'JSON encode/decode over the same reflection genabi uses for the wire manifest.' },
@@ -122,13 +123,13 @@ const legend = [
             </tr>
             <tr>
               <td>Swift</td>
-              <td><StatusPill status="partial" /></td>
-              <td>Type-accurate declarations generated from the manifest; method bodies are stubbed, not yet wired to the C ABI calls.</td>
+              <td><StatusPill status="real" /></td>
+              <td>Types and marshaling bodies both generated; the generated binding is compiled and run against the native core by <code>zig build swift-generated-test</code> — the same assertion sequence the hand-written binding passes. (Generated methods take unlabeled parameters: genabi cannot yet reflect Zig parameter names.)</td>
             </tr>
             <tr>
               <td>Kotlin</td>
               <td><StatusPill status="partial" /></td>
-              <td>Same shape as Swift — real types, stubbed bodies.</td>
+              <td>Types and bodies both generated (flattened JNI surface, suspend over the async boundary), kotlinc-checked in CI — but never executed: that needs a generated JNI glue emission, since the hand-written glue binds the hand-written package's symbols.</td>
             </tr>
           </tbody>
         </table>

@@ -197,23 +197,37 @@ test "parseAAnswer skips a CNAME and finds the A record that follows it" {
         0x5a, 0x1d, 0x81, 0x80,
         0x00, 0x01, // QDCOUNT=1
         0x00, 0x02, // ANCOUNT=2
-        0x00, 0x00, 0x00, 0x00,
-        3, 'w', 'w', 'w', 7, 'e', 'x', 'a', 'm', 'p', 'l', 'e', 3, 'c', 'o', 'm', 0,
-        0x00, 0x01, 0x00, 0x01,
+        0x00, 0x00,
+        0x00, 0x00,
+        3,    'w',
+        'w',  'w',
+        7,    'e',
+        'x',  'a',
+        'm',  'p',
+        'l',  'e',
+        3,    'c',
+        'o',  'm',
+        0,    0x00,
+        0x01, 0x00,
+        0x01,
         // Answer 1: CNAME pointing elsewhere, RDATA is a name (compression pointer, 2 bytes) — content doesn't matter, just its length.
-        0xc0, 0x0c,
+        0xc0,
+        0x0c,
         0x00, 0x05, // TYPE=CNAME
         0x00, 0x01,
-        0x00, 0x00, 0x00, 0x64,
+        0x00, 0x00,
+        0x00, 0x64,
         0x00, 0x02, // RDLENGTH=2
         0xc0, 0x0c, // RDATA: a pointer (this module never follows it, just skips past it)
         // Answer 2: the real A record.
         0xc0, 0x0c,
         0x00, 0x01, // TYPE=A
         0x00, 0x01,
-        0x00, 0x00, 0x00, 0x64,
+        0x00, 0x00,
+        0x00, 0x64,
         0x00, 0x04,
-        10, 20, 30, 40,
+        10,   20,
+        30,   40,
     };
     const addr = try parseAAnswer(&msg);
     try testing.expectEqualSlices(u8, &[_]u8{ 10, 20, 30, 40 }, &addr);
@@ -224,9 +238,13 @@ test "parseAAnswer reports NoARecord for a zero-answer response" {
         0x5a, 0x1d, 0x81, 0x83, // flags with RCODE=3 (NXDOMAIN) — not checked separately, ANCOUNT=0 already says enough
         0x00, 0x01,
         0x00, 0x00, // ANCOUNT=0
-        0x00, 0x00, 0x00, 0x00,
-        3, 'n', 'x', 'x', 0,
-        0x00, 0x01, 0x00, 0x01,
+        0x00, 0x00,
+        0x00, 0x00,
+        3,    'n',
+        'x',  'x',
+        0,    0x00,
+        0x01, 0x00,
+        0x01,
     };
     try testing.expectError(error.NoARecord, parseAAnswer(&msg));
 }

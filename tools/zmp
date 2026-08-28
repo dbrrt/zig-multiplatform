@@ -59,6 +59,14 @@ zmp — Zig Multiplatform CLI
   zmp compoze-web        Build the compoze web demos into zig-out/compoze-web
                          and run the Node DOM-adapter test against the wasm
   zmp compoze-web-serve  Serve zig-out/compoze-web on :8731 for a browser
+  zmp compoze-swift-test Compile + run compoze's Swift decode layer against
+                         all three demo apps (counter verify + link smokes).
+                         Needs swiftc; skipped in `zmp ci` when absent
+  zmp compoze-android-test
+                         Build compoze's JNI bridge into a host .so per app
+                         and run the Java decode layer against it on a
+                         desktop JVM. Needs a JDK; skipped in `zmp ci`
+                         when absent
   zmp swift-test         Compile the hand-written Swift binding (examples/
                          ledger/platforms/ios/Sources/Ledger) with swiftc and
                          run a console sample against the real static lib —
@@ -289,6 +297,23 @@ case "$cmd" in
     fi
     zig build swift-generated-test
     ;;
+  compoze-swift-test)
+    if ! command -v swiftc >/dev/null 2>&1; then
+      echo "compoze-swift-test requires a Swift toolchain (swiftc not found)"
+      exit 1
+    fi
+    zig build compoze-swift-test
+    ;;
+  compoze-android-test)
+    # javac-guarded HERE, not just in ci: build.zig doesn't even register
+    # the step without a JDK on PATH (findJniIncludeDirs), so an unguarded
+    # `zig build compoze-android-test` fails with "no such step".
+    if ! command -v javac >/dev/null 2>&1; then
+      echo "compoze-android-test requires a JDK (javac not found)"
+      exit 1
+    fi
+    zig build compoze-android-test
+    ;;
   kotlin-check)
     # Compile the generated Kotlin to .class files — syntax + JVM type
     # checking, NOT execution (that needs generated JNI glue; see
@@ -404,6 +429,20 @@ case "$cmd" in
       "$0" swift-generated-test
     else
       echo "skipped: swiftc not found (install a Swift toolchain to include this step)"
+    fi
+
+    step "compoze-swift-test (compoze's Swift decode layer compiled + run against all three apps — skipped when swiftc is absent)"
+    if command -v swiftc >/dev/null 2>&1; then
+      "$0" compoze-swift-test
+    else
+      echo "skipped: swiftc not found (install a Swift toolchain to include this step)"
+    fi
+
+    step "compoze-android-test (compoze's JNI bridge + Java decode layer run on a desktop JVM — skipped when javac is absent)"
+    if command -v javac >/dev/null 2>&1; then
+      "$0" compoze-android-test
+    else
+      echo "skipped: javac not found (install a JDK to include this step)"
     fi
 
     step "package web (npm pack -> install into a disposable project -> run)"
