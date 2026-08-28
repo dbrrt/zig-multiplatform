@@ -2,7 +2,7 @@
 
 The app-agnostic Linux adapter: consumes the compoze op stream
 (`../../abi/compoze_abi.h`, asserted at attach: record size 32, abi
-version 1) and maintains a registry of GTK4 widgets keyed by node id. A
+version 2) and maintains a registry of GTK4 widgets keyed by node id. A
 host needs three calls: `compoze_gtk_attach(handle, window)` (applies
 already-pending mount ops), `compoze_gtk_pump(adapter)` from a ~50 ms
 GLib timeout (drives `compoze_tick`), `compoze_gtk_detach(adapter)` at
@@ -15,12 +15,12 @@ tree for e2e assertions.
 
 | compoze kind | GTK4 | notes |
 |---|---|---|
-| `column` | `GtkBox` vertical | `spacing` prop (default 6) |
-| `row` | `GtkBox` horizontal | `spacing` prop (default 6) |
+| `column` | `GtkBox` vertical | `spacing` prop (default 6); `padding` (abi v2) via `gtk_widget_set_margin_*` — GTK4 has no widget padding API, margins inset the box in its slot |
+| `row` | `GtkBox` horizontal | same |
 | `scroll` | `GtkScrolledWindow{vexpand}` wrapping `GtkListBox(SELECTION_NONE)` | children go into rows **we** create (`GtkListBoxRow`, activatable off) — never GtkListBox's implicit row wrapping, else `remove_child` can't find the row |
 | `section` | `GtkFrame(title)` wrapping `GtkBox(vertical, 6)` with 6px margins | the ledger shell's proven `titled_frame()` shape |
-| `text` | `GtkLabel` xalign 0, wrap on | `style`: 1=heading→`title-2`, 2=mono→`monospace`, 3=err→`error` CSS class |
-| `button` | `GtkButton` | `clicked` → `CLICK` |
+| `text` | `GtkLabel` xalign 0, wrap on | `style`: 1=heading→`title-2`, 2=mono→`monospace`, 3=err→`error`, 4=muted→`dim-label` CSS class |
+| `button` | `GtkButton` | `clicked` → `CLICK`; `tone` (abi v2): 1=primary→`suggested-action`, 2=destructive→`destructive-action` class, swap-exclusive |
 | `text_field` | `GtkEntry` hexpand | `changed` → `TEXT_CHANGED`, `activate` → `SUBMIT`; `keyboard` → input purpose (1=NUMBER, 2=DIGITS) |
 | `toggle` | `GtkCheckButton` | `toggled` → `TOGGLED` ival 0/1 |
 | `select` | `GtkDropDown` over `GtkStringList` | `notify::selected` → `SELECTION_CHANGED` with the stable option_id as text; `GTK_INVALID_LIST_POSITION` ignored |

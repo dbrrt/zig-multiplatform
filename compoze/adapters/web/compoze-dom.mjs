@@ -56,6 +56,8 @@ const PROP_OPTION_ID = 8;
 const PROP_SPACING = 9;
 const PROP_KEYBOARD = 10;
 const PROP_STYLE = 11;
+const PROP_PADDING = 12; // int: column, row — inset around the stack
+const PROP_TONE = 13; // int: button; 0=normal 1=primary 2=destructive
 
 // event kinds (compoze_event_kind)
 const EV_CLICK = 0;
@@ -64,7 +66,8 @@ const EV_SUBMIT = 2;
 const EV_TOGGLED = 3;
 const EV_SELECTION_CHANGED = 4;
 
-const TEXT_STYLE_CLASSES = { 1: "cz-heading", 2: "cz-mono", 3: "cz-err" };
+const TEXT_STYLE_CLASSES = { 1: "cz-heading", 2: "cz-mono", 3: "cz-err", 4: "cz-muted" };
+const TONE_CLASSES = { 1: "cz-primary", 2: "cz-destructive" };
 
 export class DomAdapter {
   /**
@@ -376,9 +379,19 @@ export class DomAdapter {
         else e.control.setAttribute("inputmode", "text");
         break;
       case PROP_STYLE: {
-        // 0=body 1=heading 2=mono 3=err — a closed set, swap-exclusive
+        // 0=body 1=heading 2=mono 3=err 4=muted — a closed set, swap-exclusive
         for (const cls of Object.values(TEXT_STYLE_CLASSES)) e.outer.classList.remove(cls);
         const cls = TEXT_STYLE_CLASSES[v];
+        if (cls) e.outer.classList.add(cls);
+        break;
+      }
+      case PROP_PADDING:
+        e.outer.style.padding = `${v}px`;
+        break;
+      case PROP_TONE: {
+        // 0=normal 1=primary 2=destructive — swap-exclusive, like style
+        for (const cls of Object.values(TONE_CLASSES)) e.outer.classList.remove(cls);
+        const cls = TONE_CLASSES[v];
         if (cls) e.outer.classList.add(cls);
         break;
       }

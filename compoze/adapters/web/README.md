@@ -10,12 +10,12 @@ DOM.
 
 | kind (wire)     | outer element               | inner (children go here) | control (props/events)  | notes |
 |-----------------|-----------------------------|--------------------------|--------------------------|-------|
-| 0 column        | `div.cz-column`             | outer                    | outer                    | flex column; `spacing` -> inline `gap` (default 6px via CSS) |
+| 0 column        | `div.cz-column`             | outer                    | outer                    | flex column; `spacing` -> inline `gap` (default 6px via CSS); `padding` (abi v2) -> inline `padding` (default 0) |
 | 1 row           | `div.cz-row`                | outer                    | outer                    | flex row |
 | 2 scroll        | `div.cz-scroll`             | outer                    | outer                    | `overflow-y: auto; max-height: 16rem` (CSS) |
 | 3 section       | `fieldset.cz-section`       | `div.cz-body`            | `legend` (`title` prop)  | |
-| 4 text          | `div.cz-text`               | outer                    | outer                    | `style` prop: 1 -> `.cz-heading`, 2 -> `.cz-mono`, 3 -> `.cz-err` (swap-exclusive) |
-| 5 button        | `button`                    | outer                    | outer                    | `label` -> textContent; `enabled` -> `!disabled`; click -> event 0 |
+| 4 text          | `div.cz-text`               | outer                    | outer                    | `style` prop: 1 -> `.cz-heading`, 2 -> `.cz-mono`, 3 -> `.cz-err`, 4 -> `.cz-muted` (swap-exclusive) |
+| 5 button        | `button`                    | outer                    | outer                    | `label` -> textContent; `enabled` -> `!disabled`; `tone` (abi v2): 1 -> `.cz-primary`, 2 -> `.cz-destructive`; click -> event 0 |
 | 6 text_field    | `input[type=text]`          | outer                    | outer                    | `value` guarded (`if (el.value !== s)` — equal reassignment moves the caret); `keyboard` 1 -> `inputmode=decimal`, 2 -> `numeric`; `input` -> event 1, Enter keydown -> event 2 |
 | 7 toggle        | `label.cz-toggle`           | the `span` (label text)  | `input[type=checkbox]`   | checkbox `change` -> event 3 with ival 0/1 |
 | 8 select        | `select`                    | outer                    | outer                    | `selected_id` -> `select.value` (re-asserted after each option insert, since the prop can precede the options); `change` -> event 4 with `select.value` |

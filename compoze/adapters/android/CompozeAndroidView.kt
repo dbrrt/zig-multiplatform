@@ -327,7 +327,19 @@ class CompozeAndroidView(
             1L -> { label.setTypeface(Typeface.DEFAULT_BOLD); label.setTextColor(defaultTextColor(label)) } // heading
             2L -> { label.setTypeface(Typeface.MONOSPACE); label.setTextColor(defaultTextColor(label)) } // mono
             3L -> { label.setTypeface(Typeface.DEFAULT); label.setTextColor(Color.RED) } // err
+            4L -> { label.setTypeface(Typeface.DEFAULT); label.setTextColor(Color.GRAY) } // muted
             else -> { label.setTypeface(Typeface.DEFAULT); label.setTextColor(defaultTextColor(label)) } // body
+        }
+    }
+
+    /** Button tone — sketch-level like the rest of this file: a real app
+     * would restyle via MaterialButton/theme attributes; plain Button gets
+     * a text-color/typeface approximation of primary/destructive. */
+    private fun applyButtonTone(button: Button, tone: Long) {
+        when (tone) {
+            1L -> { button.setTypeface(Typeface.DEFAULT_BOLD); button.setTextColor(Color.rgb(0x25, 0x63, 0xEB)) } // primary
+            2L -> { button.setTypeface(Typeface.DEFAULT_BOLD); button.setTextColor(Color.RED) } // destructive
+            else -> { button.setTypeface(Typeface.DEFAULT); button.setTextColor(defaultTextColor(button)) } // normal
         }
     }
 
@@ -392,6 +404,8 @@ class CompozeAndroidView(
                 else -> android.text.InputType.TYPE_CLASS_TEXT
             }
             CompozeCore.PropKey.STYLE -> (n.outer as? TextView)?.let { applyTextStyle(it, value) }
+            CompozeCore.PropKey.PADDING -> n.outer?.setPadding(px(value.toInt()), px(value.toInt()), px(value.toInt()), px(value.toInt()))
+            CompozeCore.PropKey.TONE -> (n.outer as? Button)?.let { applyButtonTone(it, value) }
             else -> {}
         }
     }

@@ -45,11 +45,11 @@ packaging the `.so` per-ABI into `jniLibs/`, and — the largest gap —
 
 | compoze kind | Android | notes |
 |---|---|---|
-| `column` / `row` | `LinearLayout` (`VERTICAL`/`HORIZONTAL`) | `spacing` prop (default 6dp) emulated via a per-child margin, since `LinearLayout` has no built-in gap property without a divider drawable resource this repo can't package |
+| `column` / `row` | `LinearLayout` (`VERTICAL`/`HORIZONTAL`) | `spacing` prop (default 6dp) emulated via a per-child margin (`LinearLayout` has no gap property without a divider drawable); `padding` (abi v2) -> `setPadding` |
 | `scroll` | `ScrollView` wrapping a vertical `LinearLayout` | |
 | `section` | a `LinearLayout`: bold `TextView` title over a vertical `LinearLayout(spacing 6)` | Android has no GroupBox either; hand-built, same shape as UIKit's |
-| `text` | `TextView` | `style`: 1=heading→bold, 2=mono→`Typeface.MONOSPACE`, 3=err→red |
-| `button` | `Button` | `setOnClickListener` → `CLICK` |
+| `text` | `TextView` | `style`: 1=heading→bold, 2=mono→`Typeface.MONOSPACE`, 3=err→red, 4=muted→gray |
+| `button` | `Button` | `setOnClickListener` → `CLICK`; `tone` (abi v2): sketch-level bold+accent / bold+red text approximation |
 | `text_field` | `EditText` | `TextWatcher.afterTextChanged` → `TEXT_CHANGED`; `setOnEditorActionListener` → `SUBMIT`; `keyboard` → `inputType` |
 | `toggle` | `LinearLayout(horizontal)` of `[TextView, Switch]` | `Switch` carries no label; `setOnCheckedChangeListener` → `TOGGLED` |
 | `select` | `Button` showing a `PopupMenu` of the options | same reasoning as UIKit's `UIMenu` button: no cross-version-safe native "labeled dropdown with stable ids" widget |

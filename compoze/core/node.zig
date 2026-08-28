@@ -47,10 +47,21 @@ pub const PropKey = enum(u16) {
     spacing = 9,
     keyboard = 10,
     style = 11,
+    padding = 12, // int: column, row — inset around the whole stack
+    tone = 13, // int: button — semantic emphasis, see Tone
 };
 
-pub const TextStyle = enum(i64) { body = 0, heading = 1, mono = 2, err = 3 };
+/// `muted` (4) appended in abi v2 — enum values on an existing key are
+/// append-only like everything else on the wire.
+pub const TextStyle = enum(i64) { body = 0, heading = 1, mono = 2, err = 3, muted = 4 };
 pub const Keyboard = enum(i64) { text = 0, decimal = 1, integer = 2 };
+
+/// A button's semantic emphasis — a token, not a color: GTK maps it to
+/// the suggested-action/destructive-action CSS classes, the DOM to
+/// cz-primary/cz-destructive, UIKit to borderedProminent/tinted-red
+/// configurations. Three values only: the set every target platform has
+/// a native idiom for. Raw colors stay out of the vocabulary on purpose.
+pub const Tone = enum(i64) { normal = 0, primary = 1, destructive = 2 };
 
 /// Stable identity among siblings; null = positional. Within one parent,
 /// either every child has a key or none does (asserted by the differ).
@@ -63,7 +74,7 @@ pub fn Props(comptime Msg: type) type {
         scroll: struct { key: Key = null },
         section: struct { key: Key = null, title: []const u8 = "" },
         text: struct { key: Key = null, value: []const u8 = "", style: TextStyle = .body },
-        button: struct { key: Key = null, label: []const u8 = "", enabled: bool = true, on_click: ?Msg = null },
+        button: struct { key: Key = null, label: []const u8 = "", enabled: bool = true, tone: Tone = .normal, on_click: ?Msg = null },
         text_field: struct {
             key: Key = null,
             value: []const u8 = "",
@@ -77,7 +88,7 @@ pub fn Props(comptime Msg: type) type {
         select: struct { key: Key = null, selected_id: []const u8 = "", enabled: bool = true, on_select: ?Msg = null },
         option: struct { key: Key = null, option_id: []const u8 = "", label: []const u8 = "" },
 
-        pub const Stack = struct { key: Key = null, spacing: i64 = 6 };
+        pub const Stack = struct { key: Key = null, spacing: i64 = 6, padding: i64 = 0 };
     };
 }
 
@@ -158,5 +169,7 @@ test "every wire prop field of every kind classifies at comptime" {
         }
     }
     try testing.expect(n_handlers == 5); // on_click, on_change, on_submit, on_toggle, on_select
-    try testing.expect(n_wire == 18);
+    // 21: Stack's fields count twice (column AND row are Stack), so
+    // padding contributes 2; tone contributes 1 (button only).
+    try testing.expect(n_wire == 21);
 }

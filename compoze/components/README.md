@@ -21,13 +21,13 @@ responsive rules (below 640px every row stacks), verified in Chrome at a
 | component | built from | one-line contract |
 |---|---|---|
 | `card` | section | the titled container |
-| `labeledField` | text + text_field | caption above an input |
-| `selectField` | text + select/option | caption above a single-select; options by stable id |
+| `labeledField` | text + text_field | caption (`.muted`, abi v2) above an input |
+| `selectField` | text + select/option | caption (`.muted`) above a single-select; options by stable id |
 | `toggleGroup` | column of toggles | keyed toggles sharing one handler (`Event.node_key` says which) |
-| `buttonRow` | row of buttons | keyed actions |
+| `buttonRow` | row of buttons | keyed actions; each `Action` carries a `tone` (normal/primary/destructive, abi v2) |
 | `keyValueList` | rows of text+mono text | label/value pairs |
 | `stat` | heading + body text | one big number with a caption |
-| `badge` | styled text | status marker; tones map onto the closed TextStyle enum |
+| `badge` | styled text | status marker; its own `BadgeTone` set maps onto TextStyle (distinct from the button-emphasis `compoze.Tone`) |
 | `listItem` | row of text+mono text | title left, detail right |
 | `emptyState` | mono text | what an empty list says |
 | `toolbar` | row: heading + buttons | a titled action bar |

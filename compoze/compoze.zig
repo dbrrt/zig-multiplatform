@@ -33,6 +33,7 @@ pub const NodeKind = node.NodeKind;
 pub const PropKey = node.PropKey;
 pub const TextStyle = node.TextStyle;
 pub const Keyboard = node.Keyboard;
+pub const Tone = node.Tone;
 pub const Key = node.Key;
 pub const Props = node.Props;
 pub const Node = node.Node;

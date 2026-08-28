@@ -59,6 +59,8 @@ public enum CompozePropKey: UInt16, Sendable {
     case label = 1, value = 2, placeholder = 3, title = 4, checked = 5
     case enabled = 6, selectedId = 7, optionId = 8, spacing = 9
     case keyboard = 10, style = 11
+    case padding = 12 // int: column, row — inset around the stack
+    case tone = 13 // int: button; 0=normal 1=primary 2=destructive
 }
 
 public enum CompozeEventKind: UInt32, Sendable {

@@ -346,10 +346,33 @@ public final class CompozeUIKit {
         case 3: // err
             label.font = .preferredFont(forTextStyle: .body)
             label.textColor = .systemRed
+        case 4: // muted
+            label.font = .preferredFont(forTextStyle: .body)
+            label.textColor = .secondaryLabel
         default: // body
             label.font = .preferredFont(forTextStyle: .body)
             label.textColor = .label
         }
+    }
+
+    /// Button tone -> a whole UIButton.Configuration swap (UIKit's unit of
+    /// button appearance). The title must be re-read first: it lives on
+    /// the configuration being replaced.
+    private func applyButtonTone(_ button: UIButton, tone: Int64) {
+        let title = button.configuration?.title ?? ""
+        var config: UIButton.Configuration
+        switch tone {
+        case 1: // primary
+            config = .borderedProminent()
+        case 2: // destructive
+            config = .tinted()
+            config.baseForegroundColor = .systemRed
+            config.baseBackgroundColor = .systemRed
+        default: // normal
+            config = .plain()
+        }
+        config.title = title
+        button.configuration = config
     }
 
     /// GUARD: compare-and-skip + selection preservation. See the file
@@ -424,6 +447,14 @@ public final class CompozeUIKit {
             (n.outer as? UITextField)?.keyboardType = value == 1 ? .decimalPad : value == 2 ? .numberPad : .default
         case .style:
             if let label = n.outer as? UILabel { applyTextStyle(label, style: value) }
+        case .padding:
+            if let stack = n.outer as? UIStackView {
+                stack.isLayoutMarginsRelativeArrangement = true
+                let inset = CGFloat(value)
+                stack.layoutMargins = UIEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
+            }
+        case .tone:
+            if let button = n.outer as? UIButton { applyButtonTone(button, tone: value) }
         default:
             break
         }

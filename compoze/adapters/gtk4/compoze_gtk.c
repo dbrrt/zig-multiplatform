@@ -483,18 +483,33 @@ static void op_destroy_node(CompozeGtk *ad, uint32_t node_id) {
 
 /* ---- op: set_prop ----------------------------------------------------------- */
 
-static const char *const text_style_classes[4] = {
+static const char *const text_style_classes[5] = {
     NULL,         /* 0 body: no class */
     "title-2",    /* 1 heading */
     "monospace",  /* 2 mono */
     "error",      /* 3 err */
+    "dim-label",  /* 4 muted */
 };
 
 static void set_text_style(CzNode *n, int64_t style) {
-    for (int i = 1; i < 4; i++)
+    for (int i = 1; i < 5; i++)
         gtk_widget_remove_css_class(n->outer, text_style_classes[i]);
-    if (style >= 1 && style <= 3)
+    if (style >= 1 && style <= 4)
         gtk_widget_add_css_class(n->outer, text_style_classes[style]);
+}
+
+/* Button tone -> GTK's stock semantic classes, swap-exclusive like
+ * set_text_style: 1=primary -> suggested-action, 2=destructive ->
+ * destructive-action, 0=normal -> neither. */
+static const char *const tone_classes[3] = {
+    NULL, "suggested-action", "destructive-action",
+};
+
+static void set_button_tone(CzNode *n, int64_t tone) {
+    for (int i = 1; i < 3; i++)
+        gtk_widget_remove_css_class(n->outer, tone_classes[i]);
+    if (tone >= 1 && tone <= 2)
+        gtk_widget_add_css_class(n->outer, tone_classes[tone]);
 }
 
 static void set_entry_value(CzNode *n, const char *value) {
@@ -603,6 +618,18 @@ static void op_set_prop_int(CompozeGtk *ad, uint32_t node_id, uint16_t key,
         break;
     case COMPOZE_PROP_STYLE:
         set_text_style(n, ival);
+        break;
+    case COMPOZE_PROP_PADDING:
+        /* GTK4 widgets have no padding API; margins on the box inset it
+         * in its slot — the same trick make_section() uses for its 6px
+         * chrome. Visually equivalent for a stack container. */
+        gtk_widget_set_margin_top(n->outer, (int)ival);
+        gtk_widget_set_margin_bottom(n->outer, (int)ival);
+        gtk_widget_set_margin_start(n->outer, (int)ival);
+        gtk_widget_set_margin_end(n->outer, (int)ival);
+        break;
+    case COMPOZE_PROP_TONE:
+        set_button_tone(n, ival);
         break;
     default:
         g_warning("compoze_gtk: int prop %u on kind %u ignored", key, n->kind);

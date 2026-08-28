@@ -25,11 +25,11 @@ switch in `CompozeUIKit.swift` is unverified by a compiler.
 
 | compoze kind | UIKit | notes |
 |---|---|---|
-| `column` / `row` | `UIStackView` (`.vertical`/`.horizontal`) | `spacing` prop (default 6) |
+| `column` / `row` | `UIStackView` (`.vertical`/`.horizontal`) | `spacing` prop (default 6); `padding` (abi v2) -> `isLayoutMarginsRelativeArrangement` + `layoutMargins` |
 | `scroll` | `UIScrollView` wrapping a vertical `UIStackView` | stack pinned to `contentLayoutGuide`, width pinned to `frameLayoutGuide` — grows down only, exactly what compoze's one `scroll` kind needs |
 | `section` | a bordered `UIStackView`: title `UILabel` over a content `UIStackView(vertical, 6)` | UIKit has no GroupBox/GtkFrame; built by hand, same visual role as the GTK adapter's `titled_frame()` |
-| `text` | `UILabel`, `numberOfLines = 0` | `style`: 1=heading→`.headline` font, 2=mono→monospaced system font, 3=err→`.systemRed` |
-| `button` | `UIButton(configuration: .plain())` | `.touchUpInside` → `CLICK` |
+| `text` | `UILabel`, `numberOfLines = 0` | `style`: 1=heading→`.headline` font, 2=mono→monospaced system font, 3=err→`.systemRed`, 4=muted→`.secondaryLabel` |
+| `button` | `UIButton(configuration: .plain())` | `.touchUpInside` → `CLICK`; `tone` (abi v2): 1=primary→`.borderedProminent()`, 2=destructive→`.tinted()`+systemRed — a whole configuration swap, title re-read first |
 | `text_field` | `UITextField` | `.editingChanged` → `TEXT_CHANGED`, `.editingDidEndOnExit` → `SUBMIT`; `keyboard` → `.keyboardType` (1=`.decimalPad`, 2=`.numberPad`) |
 | `toggle` | `UIStackView(horizontal)` of `[UILabel, UISwitch]` | UISwitch carries no label of its own, so the compound is the node's `outer`; `.valueChanged` → `TOGGLED` ival 0/1 |
 | `select` | `UIButton` with `showsMenuAsPrimaryAction` + a `UIMenu` | menu items are the options; selecting one → `SELECTION_CHANGED` with the stable `option_id` as text |

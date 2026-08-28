@@ -19,9 +19,12 @@ pub fn Kit(comptime Msg: type) type {
 
         pub const Option = struct { id: []const u8, label: []const u8 };
         pub const ToggleItem = struct { id: []const u8, label: []const u8, on: bool };
-        pub const Action = struct { key: []const u8, label: []const u8, enabled: bool = true, msg: ?Msg = null };
+        pub const Action = struct { key: []const u8, label: []const u8, enabled: bool = true, tone: compoze.Tone = .normal, msg: ?Msg = null };
         pub const Pair = struct { label: []const u8, value: []const u8 };
-        pub const Tone = enum { neutral, err };
+        /// The badge's own tone set — named apart from `compoze.Tone` (the
+        /// button-emphasis wire enum) because they are different tokens
+        /// mapping onto different surfaces (badge -> TextStyle).
+        pub const BadgeTone = enum { neutral, err };
 
         /// A titled container — the section primitive given the kit's name
         /// for it, so every screen groups content the same way.
@@ -43,7 +46,7 @@ pub fn Kit(comptime Msg: type) type {
             // The caption gets a derived key: its sibling (the control) is
             // keyed, and siblings are all-keyed or all-unkeyed.
             return c.column(.{ .spacing = 3 }, &.{
-                c.text(.{ .key = c.fmt("{s}!label", .{args.key}), .value = args.label }),
+                c.text(.{ .key = c.fmt("{s}!label", .{args.key}), .value = args.label, .style = .muted }),
                 c.field(.{
                     .key = args.key,
                     .value = args.value,
@@ -69,7 +72,7 @@ pub fn Kit(comptime Msg: type) type {
             for (args.options, 0..) |o, i|
                 opts[i] = c.option(.{ .key = o.id, .option_id = o.id, .label = o.label });
             return c.column(.{ .spacing = 3 }, &.{
-                c.text(.{ .key = c.fmt("{s}!label", .{args.key}), .value = args.label }),
+                c.text(.{ .key = c.fmt("{s}!label", .{args.key}), .value = args.label, .style = .muted }),
                 c.select(.{ .key = args.key, .selected_id = args.selected_id, .enabled = args.enabled, .on_select = args.on_select }, opts),
             });
         }
@@ -91,7 +94,7 @@ pub fn Kit(comptime Msg: type) type {
         pub fn buttonRow(c: *C, items: []const Action) N {
             const buttons = c.slots(items.len);
             for (items, 0..) |a, i|
-                buttons[i] = c.button(.{ .key = a.key, .label = a.label, .enabled = a.enabled, .on_click = a.msg });
+                buttons[i] = c.button(.{ .key = a.key, .label = a.label, .enabled = a.enabled, .tone = a.tone, .on_click = a.msg });
             return c.row(.{}, buttons);
         }
 
@@ -116,7 +119,7 @@ pub fn Kit(comptime Msg: type) type {
 
         /// A short status marker. The kit's tones map onto the closed
         /// TextStyle surface (v0 has no color vocabulary beyond it).
-        pub fn badge(c: *C, label: []const u8, tone: Tone) N {
+        pub fn badge(c: *C, label: []const u8, tone: BadgeTone) N {
             return c.text(.{ .value = label, .style = switch (tone) {
                 .neutral => .mono,
                 .err => .err,
@@ -146,7 +149,7 @@ pub fn Kit(comptime Msg: type) type {
             // keyed like its action siblings (all-keyed or all-unkeyed)
             children[0] = c.text(.{ .key = "!title", .value = title, .style = .heading });
             for (actions, 0..) |a, i|
-                children[i + 1] = c.button(.{ .key = a.key, .label = a.label, .enabled = a.enabled, .on_click = a.msg });
+                children[i + 1] = c.button(.{ .key = a.key, .label = a.label, .enabled = a.enabled, .tone = a.tone, .on_click = a.msg });
             return c.row(.{ .spacing = 12 }, children);
         }
     };
@@ -171,6 +174,7 @@ test "labeledField: text caption above a wired field" {
     try testing.expectEqual(compoze.NodeKind.column, n.kind());
     try testing.expectEqual(@as(usize, 2), n.children.len);
     try testing.expectEqualStrings("Name", n.children[0].props.text.value);
+    try testing.expectEqual(compoze.TextStyle.muted, n.children[0].props.text.style);
     try testing.expectEqualStrings("name", n.children[1].key.?);
     try testing.expectEqual(TestMsg.go, n.children[1].props.text_field.on_change.?);
 }
@@ -205,10 +209,13 @@ test "toggleGroup / buttonRow / toolbar: keyed children sharing one handler" {
     try testing.expect(!tg.children[1].props.toggle.checked);
     try testing.expectEqualStrings("b", tg.children[1].key.?);
 
-    const br = K.buttonRow(&c, &.{ .{ .key = "ok", .label = "OK", .msg = .go }, .{ .key = "no", .label = "Cancel", .enabled = false } });
+    const br = K.buttonRow(&c, &.{ .{ .key = "ok", .label = "OK", .tone = .primary, .msg = .go }, .{ .key = "no", .label = "Cancel", .enabled = false } });
     try testing.expectEqual(compoze.NodeKind.row, br.kind());
     try testing.expect(!br.children[1].props.button.enabled);
     try testing.expectEqual(@as(?TestMsg, null), br.children[1].props.button.on_click);
+    // tone flows through to the wire prop; unset stays at the default
+    try testing.expectEqual(compoze.Tone.primary, br.children[0].props.button.tone);
+    try testing.expectEqual(compoze.Tone.normal, br.children[1].props.button.tone);
 
     const tb = K.toolbar(&c, "Ledger", &.{.{ .key = "settle", .label = "Settle", .msg = .go }});
     try testing.expectEqual(compoze.TextStyle.heading, tb.children[0].props.text.style);

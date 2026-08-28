@@ -83,7 +83,9 @@ typedef enum compoze_prop_key {
     COMPOZE_PROP_OPTION_ID = 8,   /* str: option */
     COMPOZE_PROP_SPACING = 9,     /* int: column, row */
     COMPOZE_PROP_KEYBOARD = 10,   /* int: text_field; 0=text 1=decimal 2=integer */
-    COMPOZE_PROP_STYLE = 11,      /* int: text; 0=body 1=heading 2=mono 3=err */
+    COMPOZE_PROP_STYLE = 11,      /* int: text; 0=body 1=heading 2=mono 3=err 4=muted */
+    COMPOZE_PROP_PADDING = 12,    /* int: column, row — inset around the stack (default 0) */
+    COMPOZE_PROP_TONE = 13,       /* int: button; 0=normal 1=primary 2=destructive */
 } compoze_prop_key;
 
 typedef enum compoze_opcode {

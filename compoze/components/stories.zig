@@ -61,12 +61,14 @@ pub fn Stories(comptime Msg: type) type {
             .{ .name = "buttonRow", .stories = &.{
                 .{ .name = "two actions", .build = brTwo },
                 .{ .name = "disabled action", .build = brDisabled },
+                .{ .name = "tones (primary / destructive)", .build = brTones },
             } },
             .{ .name = "toolbar", .stories = &.{
                 .{ .name = "title + action", .build = tbStory },
             } },
             .{ .name = "card", .stories = &.{
                 .{ .name = "with content", .build = cardStory },
+                .{ .name = "padded content", .build = cardPadded },
             } },
             .{ .name = "keyValueList", .stories = &.{
                 .{ .name = "three pairs", .build = kvStory },
@@ -147,6 +149,16 @@ pub fn Stories(comptime Msg: type) type {
                 .{ .key = "story-off", .label = "Unavailable", .enabled = false },
             });
         }
+        fn brTones(c: *C, env: Env) N {
+            // The abi v2 tone tokens: GTK renders suggested-/destructive-
+            // action, the DOM cz-primary/cz-destructive, UIKit prominent/
+            // tinted-red — same semantic, native look on each platform.
+            return K.buttonRow(c, &.{
+                .{ .key = "story-primary", .label = "Save", .tone = .primary, .msg = env.on_action },
+                .{ .key = "story-destructive", .label = "Delete", .tone = .destructive, .msg = env.on_action },
+                .{ .key = "story-normal", .label = "Cancel", .msg = env.on_action },
+            });
+        }
 
         fn tbStory(c: *C, env: Env) N {
             return K.toolbar(c, "Expenses", &.{.{ .key = "story-settle", .label = "Settle", .msg = env.on_action }});
@@ -160,10 +172,22 @@ pub fn Stories(comptime Msg: type) type {
             });
         }
 
+        /// The padding demo: the abi v2 `padding` prop on the card's inner
+        /// column — GTK margins, CSS padding, UIKit layoutMargins.
+        fn cardPadded(c: *C, env: Env) N {
+            _ = env;
+            return K.card(c, "A padded card", &.{
+                c.column(.{ .padding = 12, .spacing = 6 }, &.{
+                    c.text(.{ .value = "This column carries .padding = 12." }),
+                    c.text(.{ .value = "Inset on every platform, one prop.", .style = .muted }),
+                }),
+            });
+        }
+
         fn kvStory(c: *C, env: Env) N {
             _ = env;
             return K.keyValueList(c, &.{
-                .{ .label = "abi version", .value = "1" },
+                .{ .label = "abi version", .value = "2" },
                 .{ .label = "op record", .value = "32 bytes" },
                 .{ .label = "node kinds", .value = "10" },
             });

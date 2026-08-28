@@ -95,7 +95,11 @@ public final class CompozeCore implements AutoCloseable {
 
     public enum PropKey {
         LABEL(1), VALUE(2), PLACEHOLDER(3), TITLE(4), CHECKED(5),
-        ENABLED(6), SELECTED_ID(7), OPTION_ID(8), SPACING(9), KEYBOARD(10), STYLE(11);
+        ENABLED(6), SELECTED_ID(7), OPTION_ID(8), SPACING(9), KEYBOARD(10), STYLE(11),
+        /** int: column, row — inset around the stack (default 0). */
+        PADDING(12),
+        /** int: button; 0=normal 1=primary 2=destructive. */
+        TONE(13);
 
         public final int wire;
         PropKey(int wire) { this.wire = wire; }

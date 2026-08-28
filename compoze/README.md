@@ -38,12 +38,12 @@ Three architectural choices, each picked because it is the simple one:
 
 | kind | props (default) | events |
 |---|---|---|
-| `column` (0) | `spacing: i64 (6)` | — |
-| `row` (1) | `spacing: i64 (6)` | — |
+| `column` (0) | `spacing: i64 (6)`, `padding: i64 (0)` | — |
+| `row` (1) | `spacing: i64 (6)`, `padding: i64 (0)` | — |
 | `scroll` (2) | — | — |
 | `section` (3) | `title: str ("")` | — |
-| `text` (4) | `value: str ("")`, `style: int (0=body; 1=heading 2=mono 3=err)` | — |
-| `button` (5) | `label: str ("")`, `enabled: bool (true)` | `click` |
+| `text` (4) | `value: str ("")`, `style: int (0=body; 1=heading 2=mono 3=err 4=muted)` | — |
+| `button` (5) | `label: str ("")`, `enabled: bool (true)`, `tone: int (0=normal; 1=primary 2=destructive)` | `click` |
 | `text_field` (6) | `value: str ("")`, `placeholder: str ("")`, `keyboard: int (0=text; 1=decimal 2=integer)`, `enabled: bool (true)` | `text_changed`, `submit` |
 | `toggle` (7) | `label: str ("")`, `checked: bool (false)`, `enabled: bool (true)` | `toggled` |
 | `select` (8) | `selected_id: str ("")`, `enabled: bool (true)` | `selection_changed` |
@@ -58,8 +58,10 @@ Three platform divergences are resolved here, in the vocabulary, so they
 never reach the wire:
 
 - **There is no `error_text` kind.** It is `text` with `.style = .err`.
-  The 4-value `TextStyle` enum is the entire styling surface: GTK maps it
-  to a CSS class, SwiftUI to a `foregroundStyle`.
+  The `TextStyle` enum plus the button `tone` and container `padding`
+  props (abi v2) are the entire styling surface — semantic tokens, never
+  raw colors: GTK maps them to CSS classes and margins, SwiftUI/UIKit to
+  a `foregroundStyle`/button configuration/layout margins.
 - **There is no numeric-input kind.** It is `text_field` with
   `.keyboard = .decimal` (or `.integer`) and the app parses the string.
   GtkSpinButton's range/step/commit model has no SwiftUI counterpart, so
@@ -264,8 +266,10 @@ and assert structure with no GUI. The counter's own test in
 - **No layout engine beyond native stacks.** `column`/`row`/`spacing` map
   to whatever the platform's stack container does. Two adapters will NOT
   be pixel-identical, and compoze does not promise it.
-- **No styling beyond the 4-value `TextStyle`.** No colors, no fonts, no
-  padding props, no themes.
+- **No styling beyond semantic tokens** — `TextStyle` (5 values incl.
+  `muted`), button `tone` (normal/primary/destructive), and container
+  `padding` (abi v2). Still no raw colors, no fonts, no themes: every
+  token names an intent, and each adapter renders it natively.
 - **No animation, no gestures, no focus management, no a11y** beyond what
   native widgets give for free (which, to be fair, is why the adapters
   target native widgets).
