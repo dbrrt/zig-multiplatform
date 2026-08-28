@@ -426,12 +426,54 @@ pub fn build(b: *std.Build) void {
         compoze_swift_parse.addFileArg(b.path(uikit ++ "CompozeUIKit.swift"));
         compoze_swift_parse.addFileArg(b.path(uikit ++ "Sample/CompozeViewController.swift"));
         compoze_swift_parse.addFileArg(b.path(uikit ++ "Sample/CompozeCounterApp.swift"));
+        compoze_swift_parse.addFileArg(b.path(uikit ++ "Sample/CompozeLedgerApp.swift"));
+        compoze_swift_parse.addFileArg(b.path(uikit ++ "Sample/CompozeExplorerApp.swift"));
         compoze_swift_sample_step.dependOn(&compoze_swift_parse.step);
 
         const run_compoze_swift = std.Build.Step.Run.create(b, "run compoze-swift-verify");
         run_compoze_swift.addFileArg(compoze_swift_bin);
         const compoze_swift_test_step = b.step("compoze-swift-test", "Run the compoze Swift verifier: mount/click/drain against the real counter app");
         compoze_swift_test_step.dependOn(&run_compoze_swift.step);
+
+        // --- link smoke, all three apps -------------------------------
+        // CompozeCore.swift is app-agnostic (fixed C symbol names, no
+        // per-app types), so LinkSmoke.swift links and runs against
+        // WHICHEVER app's PIC lib it's built with — the iOS-side
+        // counterpart of the GTK4 `demos` loop and the wasm/DOM adapter's
+        // three pages: same three apps, same adapter, proven to link and
+        // mount here, not just Verify.swift's one (the counter, exercised
+        // in full detail above).
+        const compoze_ios_apps = [_]struct { name: []const u8, app: []const u8 }{
+            .{ .name = "counter", .app = "compoze/examples/counter/app.zig" },
+            .{ .name = "ledger", .app = "compoze/examples/ledger-ui/app.zig" },
+            .{ .name = "explorer", .app = "compoze/explorer/app.zig" },
+        };
+        inline for (compoze_ios_apps) |demo| {
+            const lib = b.addLibrary(.{
+                .name = "compoze_" ++ demo.name ++ "_pic",
+                .linkage = .static,
+                .root_module = compozeAbiModuleImpl(b, demo.app, target, optimize, true),
+            });
+            const smoke_swiftc = b.addSystemCommand(&.{ "swiftc", "-swift-version", "5" });
+            smoke_swiftc.addArg("-Xcc");
+            smoke_swiftc.addPrefixedFileArg("-fmodule-map-file=", b.path("compoze/abi/compoze_module.modulemap"));
+            smoke_swiftc.addArg("-Xcc");
+            smoke_swiftc.addPrefixedDirectoryArg("-I", b.path("compoze/abi"));
+            smoke_swiftc.addFileArg(b.path(uikit ++ "CompozeCore.swift"));
+            smoke_swiftc.addFileArg(b.path(uikit ++ "LinkSmoke.swift"));
+            smoke_swiftc.addFileArg(lib.getEmittedBin());
+            smoke_swiftc.addArg("-o");
+            const smoke_bin = smoke_swiftc.addOutputFileArg("compoze-" ++ demo.name ++ "-swift-smoke");
+
+            const install_smoke = b.addInstallFileWithDir(smoke_bin, .{ .custom = "swift" }, "compoze-" ++ demo.name ++ "-swift-smoke");
+            compoze_swift_sample_step.dependOn(&install_smoke.step);
+
+            const run_smoke = std.Build.Step.Run.create(b, "run compoze-" ++ demo.name ++ "-swift-smoke");
+            run_smoke.addFileArg(smoke_bin);
+            const smoke_step = b.step("compoze-" ++ demo.name ++ "-swift-smoke-test", "Link-and-mount smoke test: the compoze Swift decode layer against the " ++ demo.name ++ " app");
+            smoke_step.dependOn(&run_smoke.step);
+            compoze_swift_test_step.dependOn(&run_smoke.step);
+        }
     }
 
     // --- benchmarks (Phase 6's "measured, not projected") ---

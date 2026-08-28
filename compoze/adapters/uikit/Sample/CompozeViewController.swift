@@ -14,8 +14,29 @@
 // NEEDS THE APPLE SDK — parse-checked only (`zig build
 // compoze-swift-sample`), same status as CompozeUIKit.swift.
 
+import SwiftUI
 import UIKit
 import CompozeABI
+
+/// Shared by every Sample/Compoze*App.swift entry: a SwiftUI `App`
+/// wraps a UIKit view controller, not a SwiftUI view tree, because
+/// compoze's adapter model is "apply ops to real retained widgets"
+/// (compoze/README.md's first architectural choice) and UIKit is where
+/// that widget layer lives on iOS. SwiftUI's job starts and ends at
+/// hosting the view controller — see ../../README.md for why
+/// CompozeUIKit.swift is UIKit, not SwiftUI.
+public struct CompozeHostView: UIViewControllerRepresentable {
+    public init() {}
+
+    public func makeUIViewController(context: Context) -> CompozeViewController {
+        CompozeViewController()
+    }
+
+    public func updateUIViewController(_ uiViewController: CompozeViewController, context: Context) {
+        // Nothing to push from SwiftUI: the view controller's own pump
+        // drives every update from the compoze side.
+    }
+}
 
 open class CompozeViewController: UIViewController {
     private let handle = CompozeHandle()

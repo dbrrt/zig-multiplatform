@@ -8,8 +8,9 @@ this repo's Linux host:
 | file | needs | verified how |
 |---|---|---|
 | `CompozeCore.swift` | Foundation only | **compiles and runs** here: `zig build compoze-swift-test` links it against a real (PIC) `libcompoze_counter_pic.a` and drives `Verify.swift` — mount, three clicks, drain, assert `"count: 3"`, same story `core/runtime.zig`'s headless counter test tells natively |
+| `LinkSmoke.swift` | Foundation only | **compiles and runs**, three times: `zig build compoze-swift-test` also links `CompozeCore.swift` + this file against each of `libcompoze_{counter,ledger,explorer}_pic.a` in turn (`compoze-<name>-swift-smoke-test`) — since the decode layer is app-agnostic (fixed C symbol names, no per-app types), this is what proves it links and mounts against all three apps, not just the counter `Verify.swift` exercises in detail |
 | `CompozeUIKit.swift` | `import UIKit` (Apple SDK) | **parse only**: `zig build compoze-swift-sample` runs `swiftc -parse`, same as the ledger sample's `ContentView.swift` — syntax-checked, never type-checked or compiled, because no Apple SDK exists on this host |
-| `Sample/CompozeViewController.swift`, `Sample/CompozeCounterApp.swift` | `import UIKit`/`SwiftUI` | same parse-only status — a reusable `UIViewController` host plus a SwiftUI `App` wrapping it, screen-for-screen the same counter demo as `examples/counter/host_gtk/main.c` and the wasm/DOM counter |
+| `Sample/CompozeViewController.swift`, `Sample/Compoze{Counter,Ledger,Explorer}App.swift` | `import UIKit`/`SwiftUI` | same parse-only status — a reusable `UIViewController` (and shared `CompozeHostView` SwiftUI wrapper) plus one `App` entry per demo, screen-for-screen the same three demos as the GTK4 `demos` loop (`examples/counter/host_gtk`, `examples/ledger-ui/host_gtk`, `explorer/host_gtk`) and the wasm/DOM adapter's three pages. Which app runs is a link-time decision (which PIC static lib an Xcode target links against) — the Swift source is identical across all three. |
 
 `CompozeCore.swift` decodes the wire format byte-for-byte the way
 `compoze_op_at()` and the JS DataView decoder do (little-endian reads at
@@ -95,11 +96,13 @@ Auto Layout — the UIKit analogue of `gtk_window_set_child`.
 
 - `zig build compoze-swift-test`: `CompozeCore.swift`'s decode layer,
   compiled and run against the real counter app's static library on this
-  host — mount, click ×3, stale-event no-op, all through `CompozeHandle`.
-- `zig build compoze-swift-sample`: `CompozeUIKit.swift` parses clean
-  (`swiftc -parse`) — the widget-mapping code is syntactically valid Swift
-  against the real UIKit API surface as Swift understands it without a
-  linked SDK.
+  host — mount, click ×3, stale-event no-op, all through `CompozeHandle` —
+  plus a link-and-mount smoke test against all three apps (counter,
+  ledger-ui, explorer).
+- `zig build compoze-swift-sample`: `CompozeUIKit.swift` and every
+  `Sample/*.swift` file parse clean (`swiftc -parse`) — the widget-mapping
+  and SwiftUI-hosting code is syntactically valid Swift against the real
+  UIKit/SwiftUI API surface as Swift understands it without a linked SDK.
 
 **Not verified:** anything that needs a device or simulator — real
 renders, Auto Layout resolving to sane frames, taps landing, caret
