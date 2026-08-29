@@ -195,10 +195,9 @@ export fn zmp_ledger_settle(h: ZmpHandle, on_done: ZmpSettleCompletionFn, ctx: ?
     const obj = ledgers.get(handle) orelse return;
     // Locks only the synchronous part of this call (posting the task).
     // The completion task runs later, from inside `zmp_run_event_loop`,
-    // decoupled from THIS call entirely — so its guard's context can't
-    // be a stack variable the way zmp_ledger_settle_sync's can be; it
-    // needs to outlive this function, hence the heap box below, freed by
-    // the guard's own unlock (see HandleGuardBox's doc comment).
+    // decoupled from THIS call entirely — so its guard's context needs
+    // to outlive this function, hence the heap box below, freed by the
+    // guard's own unlock (see HandleGuardBox's doc comment).
     ledgers.lock(handle);
     const guard_box = HandleGuardBox.create(handle) catch {
         ledgers.unlock(handle);
@@ -213,9 +212,7 @@ export fn zmp_ledger_settle(h: ZmpHandle, on_done: ZmpSettleCompletionFn, ctx: ?
 
 /// Heap box for a `Guard`'s context, needed only where the guard must
 /// outlive the call that creates it (the async `zmp_ledger_settle`
-/// above) — `zmp_ledger_settle_sync` below runs its whole drain inside
-/// one call, so a stack-local `zmp.Handle` is enough there and doesn't
-/// need this. `unlock` frees the box itself after unlocking: nothing
+/// above). `unlock` frees the box itself after unlocking: nothing
 /// else in this codebase owns it, and `settleAsync`'s posted task calls
 /// lock exactly once and unlock exactly once (proven by
 /// ledger.zig's own guard test), so freeing on unlock is safe — this
@@ -245,69 +242,6 @@ const HandleGuardBox = struct {
     }
 };
 
-/// A second, wasm-specific entry point for the same operation — not a
-/// second design, a second *presentation* of one honest fact: this v0
-/// `EventLoop` (runtime/core/event_loop.zig) is a synchronous FIFO drain,
-/// so by the time `event_loop.run()` returns, the task `settle()` just
-/// posted has unconditionally already completed. `zmp_ledger_settle`
-/// above still requires a genuine C function pointer for `on_done`,
-/// which a JS host cannot supply without a wasm indirect-call-table
-/// bridge (real work, Phase 2+ scope — see the design doc's §7 and the
-/// note in examples/ledger/platforms/web/test/run.mjs). This export
-/// sidesteps that specific problem by doing all three steps — start,
-/// drain, read the now-guaranteed-resolved result — inside one call,
-/// which is exactly what the synchronous event loop already makes true;
-/// nothing here is emulated or faked to make it look done.
-///
-/// Once a real epoll/kqueue/JS-microtask-backed event loop lands (the
-/// roadmap's Phase 2/3), completion can no longer be assumed synchronous
-/// and this export must be removed — it would silently return whatever
-/// was resolved from a PREVIOUS call, not this one.
-export fn zmp_ledger_settle_sync(h: ZmpHandle, out_receipt: *ZmpReceipt) ZmpLedgerError {
-    const handle = fromWireHandle(h);
-    const obj = ledgers.get(handle) orelse return .unknown_person;
-    // Held across the drain too, not just the initiating call — and
-    // passes `null` for the guard rather than one that would lock this
-    // same handle again: this outer lock already covers the task's
-    // execution (which happens synchronously inside event_loop.run()
-    // below, on this same thread), so a second guard-driven lock
-    // attempt on the same non-reentrant mutex would deadlock, not
-    // protect anything further. Draining another object's pending task
-    // during this same call is still fine — that task's OWN guard (if
-    // any) locks a DIFFERENT handle's mutex, not this one.
-    ledgers.lock(handle);
-    defer ledgers.unlock(handle);
-    const fut = obj.settle(&event_loop, null);
-    event_loop.run();
-    defer {
-        fut.deinit();
-        alloc.destroy(fut);
-    }
-    const result = fut.result orelse unreachable; // event_loop.run() just drained the only task that could resolve this future
-    if (result) |receipt| {
-        out_receipt.* = .{
-            .settlement_id_ptr = receipt.settlement_id.ptr,
-            .settlement_id_len = receipt.settlement_id.len,
-            .settled_at_unix_ms = receipt.settled_at_unix_ms,
-            .net = toWireMoney(receipt.net),
-        };
-        return .ok;
-    } else |err| {
-        return toWireError(err);
-    }
-}
-
-/// Per-handle queues backing `zmp_ledger_enable_event_queue` /
-/// `zmp_ledger_drain_event` below — the same "synchronous drain makes a
-/// polling export honest" reasoning as `zmp_ledger_settle_sync`, applied
-/// to events instead of a single completion. `api.Ledger.onSync` takes
-/// exactly one listener slot, so a handle using the queue can't also use
-/// `zmp_ledger_set_listener`'s native-callback path — a real conflict a
-/// production version would need to guard against explicitly; this v0
-/// leaves that as the caller's responsibility, same as it leaves picking
-/// `zmp_ledger_settle` vs `_settle_sync` to the caller.
-var event_queues: std.AutoHashMapUnmanaged(u64, std.ArrayListUnmanaged(wire.ZmpSyncEvent)) = .empty;
-
 fn toWireSyncEvent(event: api.SyncEvent) ZmpSyncEvent {
     var event_wire: ZmpSyncEvent = undefined;
     switch (event) {
@@ -331,40 +265,6 @@ fn toWireSyncEvent(event: api.SyncEvent) ZmpSyncEvent {
     return event_wire;
 }
 
-const QueueBridge = struct {
-    handle: u64,
-
-    fn call(ctx: ?*anyopaque, event: api.SyncEvent) void {
-        const self: *QueueBridge = @ptrCast(@alignCast(ctx.?));
-        const wire_event = toWireSyncEvent(event);
-        const entry = event_queues.getPtr(self.handle) orelse return;
-        entry.append(alloc, wire_event) catch {};
-    }
-};
-
-/// Registers the polling bridge in place of a native listener (see the
-/// module doc above zmp_ledger_settle_sync for why wasm needs this
-/// instead of `zmp_ledger_set_listener`'s function pointer).
-export fn zmp_ledger_enable_event_queue(h: ZmpHandle) void {
-    const obj = ledgers.get(fromWireHandle(h)) orelse return;
-    event_queues.put(alloc, h, .empty) catch return;
-    const bridge = alloc.create(QueueBridge) catch return;
-    bridge.* = .{ .handle = h };
-    obj.onSync(.{ .ctx = bridge, .call = QueueBridge.call });
-}
-
-/// Pops one queued event (oldest first) into `out_event`, returning
-/// `true`, or returns `false` if the queue is empty. Every event that
-/// fired synchronously during a prior `addExpense`/`settle` call is
-/// already sitting in the queue by the time this is called — nothing
-/// here waits or polls a real async source.
-export fn zmp_ledger_drain_event(h: ZmpHandle, out_event: *ZmpSyncEvent) bool {
-    const entry = event_queues.getPtr(h) orelse return false;
-    if (entry.items.len == 0) return false;
-    out_event.* = entry.orderedRemove(0);
-    return true;
-}
-
 pub const ZmpSyncListenerFn = *const fn (event: *const ZmpSyncEvent, ctx: ?*anyopaque) callconv(.c) void;
 
 const ListenerBridge = struct {
@@ -383,6 +283,58 @@ export fn zmp_ledger_set_listener(h: ZmpHandle, listener: ZmpSyncListenerFn, ctx
     const bridge = alloc.create(ListenerBridge) catch return;
     bridge.* = .{ .listener = listener, .ctx = ctx };
     obj.onSync(.{ .ctx = bridge, .call = ListenerBridge.call });
+}
+
+/// The wasm callback bridge: what lets a JS host use the SAME
+/// `zmp_ledger_settle` / `zmp_ledger_set_listener` C-ABI path as every
+/// native platform, replacing the deleted `zmp_ledger_settle_sync` /
+/// `zmp_ledger_enable_event_queue` / `zmp_ledger_drain_event`
+/// workarounds (whose own doc said they must be removed).
+///
+/// Mechanics: JS cannot mint a C function pointer, but it doesn't need
+/// to — on wasm32 a function pointer IS an index into the module's own
+/// indirect function table, and `@intFromPtr(&f)` is that index. The
+/// module supplies two trampolines whose table indices the getters below
+/// hand to JS once; JS passes the index where the C ABI wants a function
+/// pointer, plus a small integer id as `ctx`, and the trampoline
+/// forwards into a JS-supplied host import that routes `ctx` through a
+/// registry map on the JS side. Both imports are mandatory at
+/// instantiation, like `zmp_host_now_ms`.
+///
+/// Two rules a JS handler must follow (both stated in zmp_abi.h too):
+///  - decode EAGERLY — the receipt/event pointers are stack-locals in
+///    the trampoline's caller and die when the import returns;
+///  - the listener fires synchronously inside the mutating call while
+///    the handle lock is held — never call back into the module from
+///    the handler (deliver to user code via a microtask instead).
+const wasm_bridge = if (use_wasm_allocator) struct {
+    extern "env" fn zmp_host_settle_done(err: ZmpLedgerError, receipt: *const ZmpReceipt, ctx: ?*anyopaque) void;
+    extern "env" fn zmp_host_sync_event(event: *const ZmpSyncEvent, ctx: ?*anyopaque) void;
+
+    // Spelled as the exact C-ABI fn types so the call_indirect signature
+    // in SettleWait.fire / ListenerBridge.call matches this table entry.
+    fn settleTrampoline(err: ZmpLedgerError, receipt: *const ZmpReceipt, ctx: ?*anyopaque) callconv(.c) void {
+        zmp_host_settle_done(err, receipt, ctx);
+    }
+    fn listenerTrampoline(event: *const ZmpSyncEvent, ctx: ?*anyopaque) callconv(.c) void {
+        zmp_host_sync_event(event, ctx);
+    }
+
+    fn settleOnDone() callconv(.c) usize {
+        const fn_ptr: ZmpSettleCompletionFn = &settleTrampoline;
+        return @intFromPtr(fn_ptr);
+    }
+    fn syncListener() callconv(.c) usize {
+        const fn_ptr: ZmpSyncListenerFn = &listenerTrampoline;
+        return @intFromPtr(fn_ptr);
+    }
+} else struct {};
+
+comptime {
+    if (use_wasm_allocator) {
+        @export(&wasm_bridge.settleOnDone, .{ .name = "zmp_wasm_settle_on_done" });
+        @export(&wasm_bridge.syncListener, .{ .name = "zmp_wasm_sync_listener" });
+    }
 }
 
 /// Raw allocate/free pair exported so a host with no native heap of its

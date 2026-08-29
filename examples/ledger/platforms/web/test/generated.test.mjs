@@ -12,13 +12,13 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { strict as assert } from "node:assert";
-import { Ledger, setCoreLoader } from "../src/generated/ledger.generated.ts";
+import { Ledger, setCoreLoader, zmpCallbackImports } from "../src/generated/ledger.generated.ts";
 
 const wasmPath = fileURLToPath(new URL("../ledger_core.wasm", import.meta.url));
 const bytes = await readFile(wasmPath);
 
 setCoreLoader(() =>
-  WebAssembly.instantiate(bytes, { env: { zmp_host_now_ms: () => Date.now() } }).then((r) => r.instance),
+  WebAssembly.instantiate(bytes, { env: { zmp_host_now_ms: () => Date.now(), ...zmpCallbackImports() } }).then((r) => r.instance),
 );
 
 console.log("loading generated binding against:", wasmPath);
@@ -53,9 +53,10 @@ try {
   console.log("✓ generated LedgerError: code =", err.code);
 }
 
-// settle() genuinely works: the generator calls the `_sync` companion
-// export by convention, valid because the v0 event loop resolves
-// synchronously — see the comment on zmp_ledger_settle_sync in lib.zig.
+// settle() genuinely works: the generator drives the SAME zmp_ledger_settle
+// C export every native platform uses, through the wasm callback bridge
+// (the module's own trampoline + a ctx id routed via zmpCallbackImports),
+// then pumps zmp_run_event_loop — see the bridge section in zmp_abi.h.
 const receipt = await ledger.settle();
 assert.equal(receipt.settlement_id, "settlement-1");
 assert.ok(receipt.settled_at_unix_ms > 1_500_000_000_000n, "settled_at_unix_ms came from the real Date.now host import");
@@ -71,10 +72,10 @@ try {
   console.log("✓ settle twice: correctly reports already-settled, not a stale receipt");
 }
 
-// onSync genuinely delivers events: the generator drains the wasm-side
-// event queue right after every mutating call, which is a correct
-// delivery point (not a hack) precisely because the v0 core resolves
-// synchronously — see #drainEvents's doc comment in the generated file.
+// onSync genuinely delivers events: the listener is registered through
+// zmp_ledger_set_listener via the bridge trampoline, fires synchronously
+// inside the causing call, and is delivered to JS on a microtask (the
+// awaits below yield, so the events are visible by assertion time).
 const events = [];
 const ledger2 = await Ledger.create("trip-2");
 await ledger2.onSync((event) => events.push(event));

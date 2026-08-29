@@ -61,12 +61,12 @@ cat > "$consumer_dir/verify.mjs" <<'EOF'
 // source tree — the real proof this package works standalone.
 import { readFile } from "node:fs/promises";
 import { strict as assert } from "node:assert";
-import { Ledger, setCoreLoader } from "@zmp/ledger-web";
+import { Ledger, setCoreLoader, zmpCallbackImports } from "@zmp/ledger-web";
 
 const wasmPath = new URL("./node_modules/@zmp/ledger-web/ledger_core.wasm", import.meta.url);
 const bytes = await readFile(wasmPath);
 setCoreLoader(() =>
-  WebAssembly.instantiate(bytes, { env: { zmp_host_now_ms: () => Date.now() } }).then((r) => r.instance),
+  WebAssembly.instantiate(bytes, { env: { zmp_host_now_ms: () => Date.now(), ...zmpCallbackImports() } }).then((r) => r.instance),
 );
 
 const ledger = await Ledger.create("trip");

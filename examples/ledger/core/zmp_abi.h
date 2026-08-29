@@ -123,34 +123,36 @@ zmp_ledger_error zmp_ledger_add_expense(
 zmp_ledger_error zmp_ledger_balance_of(zmp_handle h, const zmp_person *person, zmp_money *out_money);
 
 /* Fire-and-callback async: returns immediately, completion runs on the ZMP
- * event loop (or a host-supplied dispatcher) and calls `on_done`. Requires
- * a genuine C function pointer for `on_done` — usable from Swift/Kotlin,
- * not directly from a JS host (see zmp_ledger_settle_sync below). */
+ * event loop (or a host-supplied dispatcher) and calls `on_done`. This is
+ * the ONE path every platform uses: Swift/Kotlin hand over a genuine C
+ * function pointer; a JS host uses the wasm bridge below to get one. */
 void zmp_ledger_settle(zmp_handle h, zmp_settle_completion_fn on_done, void *ctx);
-
-/* A wasm-specific alternative to zmp_ledger_settle: valid ONLY because
- * the current event loop (runtime/core/event_loop.zig) is a synchronous
- * FIFO drain, so by the time this call returns, completion has
- * unconditionally already happened — see the full comment on this
- * function in lib.zig. Starts settle(), drains the event loop, and
- * writes the resolved receipt directly; no callback needed. This export
- * must be removed once a real asynchronous event loop backend lands. */
-zmp_ledger_error zmp_ledger_settle_sync(zmp_handle h, zmp_receipt *out_receipt);
 
 void zmp_ledger_set_listener(zmp_handle h, zmp_sync_listener_fn listener, void *ctx);
 
-/* A wasm-specific alternative to zmp_ledger_set_listener, for the same
- * reason zmp_ledger_settle_sync exists alongside zmp_ledger_settle: a JS
- * host cannot supply a genuine C function pointer without a wasm
- * indirect-call-table bridge (Phase 2+ scope). Call
- * zmp_ledger_enable_event_queue once per handle, then poll
- * zmp_ledger_drain_event after any mutating call — every event that
- * fired synchronously during that call is already queued by the time
- * it returns. Mutually exclusive with zmp_ledger_set_listener on the
- * same handle (api.Ledger has exactly one listener slot); this v0
- * does not guard against using both. */
-void zmp_ledger_enable_event_queue(zmp_handle h);
-bool zmp_ledger_drain_event(zmp_handle h, zmp_sync_event *out_event);
+/* ---- wasm-only callback bridge --------------------------------------------
+ * On wasm32 a C function pointer IS an index into the module's indirect
+ * function table, so the module supplies the pointers itself: these two
+ * exports (present only in the wasm build) return the table indices of
+ * in-module trampolines. A JS host calls each getter once, passes the
+ * index where the C ABI wants a function pointer (plus a small integer
+ * id as `ctx`), and supplies two mandatory `env` imports the trampolines
+ * forward into:
+ *
+ *   env.zmp_host_settle_done(err, receipt_ptr, ctx)
+ *   env.zmp_host_sync_event(event_ptr, ctx)
+ *
+ * Rules for the JS handlers: decode EAGERLY (both pointers are
+ * stack-locals that die when the import returns), and never call back
+ * into the module synchronously — the listener fires while the handle
+ * lock is held; deliver to user code via a microtask.
+ *
+ * This replaced the former zmp_ledger_settle_sync / enable_event_queue /
+ * drain_event workarounds, which existed only because the bridge didn't:
+ * the web target now drives the same settle/set_listener path as every
+ * native platform. */
+size_t zmp_wasm_settle_on_done(void);  /* wasm build only */
+size_t zmp_wasm_sync_listener(void);   /* wasm build only */
 
 /* Raw allocate/free pair: lets a host with no native heap of its own
  * (the browser) stage bytes into this module's memory before calling in.
@@ -159,10 +161,12 @@ bool zmp_ledger_drain_event(zmp_handle h, zmp_sync_event *out_event);
 uint8_t *zmp_alloc(size_t len);
 void zmp_free(uint8_t *ptr, size_t len);
 
-/* Drains pending async work (settle callbacks registered via
- * zmp_ledger_settle, event listeners fed through the queue below). A
- * real native build drives this from a platform-appropriate scheduler;
- * the wasm/web build calls it explicitly after every host-side await. */
+/* Drains pending async work (settle completions registered via
+ * zmp_ledger_settle; listeners fire synchronously inside the call that
+ * caused the event, no draining involved). A real native build drives
+ * this from a platform-appropriate scheduler; the wasm/web build calls
+ * it explicitly after starting async work — the bridge above removed
+ * the callback workaround, not the need to pump. */
 void zmp_run_event_loop(void);
 
 #ifdef __cplusplus

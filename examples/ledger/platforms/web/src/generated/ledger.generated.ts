@@ -146,27 +146,41 @@ function readString(mem, ptr, len) {
 const LedgerRegistry = new FinalizationRegistry((handle) => {
   core().then((c) => c.exports.zmp_ledger_release(handle));
 });
+// ---- the wasm callback bridge (see zmp_abi.h) ----------------------------
+// ctx ids start at 1: 0 would read as a NULL ctx on the wasm side.
+const settleWaiters = new Map();
+const syncListeners = new Map();
+let nextCtxId = 1;
+/** The env imports every host of this module must supply — merge into
+ * the instantiation imports: `{ env: { ...zmpCallbackImports(), ... } }`.
+ * Both handlers decode EAGERLY: the wire pointers are stack-locals in
+ * the wasm caller and die when the import returns. */
+export function zmpCallbackImports() {
+  return {
+    zmp_host_settle_done(err, receiptPtr, ctx) {
+      const waiter = settleWaiters.get(ctx);
+      if (!waiter) return;
+      settleWaiters.delete(ctx); // one-shot
+      if (err === 0) {
+        waiter.resolve(readReceipt(waiter.mem, receiptPtr));
+      } else {
+        try { checkLedgerError(err); } catch (e) { waiter.reject(e); }
+      }
+    },
+    zmp_host_sync_event(eventPtr, ctx) {
+      const entry = syncListeners.get(ctx);
+      if (!entry) return;
+      const decoded = readSyncEvent(entry.mem, eventPtr);
+      // The listener fires while the module holds the handle lock —
+      // deliver on a microtask so user code never runs inside the call.
+      queueMicrotask(() => entry.fn(decoded));
+    },
+  };
+}
 export class Ledger {
   #handle;
   #listener = null;
   constructor(handle) { this.#handle = handle; LedgerRegistry.register(this, handle, this); }
-  /** Delivers every event queued since the last drain — real, not a
-   * stub, because the v0 core (runtime/core/event_loop.zig) resolves
-   * synchronously: by the time any mutating call below returns, every
-   * event it caused is already sitting in the wasm-side queue that
-   * zmp_ledger_enable_event_queue registers. Draining right after each
-   * call is therefore delivery at the correct moment, not a hack —
-   * it just isn't the reentrant callback the manifest's shape implies,
-   * which needs the wasm function-pointer-table bridge (Phase 2+). */
-  async #drainEvents() {
-    if (!this.#listener) return;
-    const c = await core();
-    const mem = c.exports.memory;
-    const evPtr = c.exports.zmp_alloc(72);
-    while (c.exports.zmp_ledger_drain_event(this.#handle, evPtr)) {
-      this.#listener(readSyncEvent(mem, evPtr));
-    }
-  }
   static async create(groupName) {
     const c = await core();
     const alloc = (n) => c.exports.zmp_alloc(n);
@@ -185,7 +199,6 @@ export class Ledger {
     writePerson(mem, alloc, personPtr, person);
     const err = c.exports.zmp_ledger_add_person(this.#handle, personPtr);
     checkLedgerError(err);
-    await this.#drainEvents();
   }
   async addExpense(paidBy, amount, splitAmong) {
     const c = await core();
@@ -199,7 +212,6 @@ export class Ledger {
     splitAmong.forEach((item, i) => writePerson(mem, alloc, splitAmongArrPtr + i * 16, item));
     const err = c.exports.zmp_ledger_add_expense(this.#handle, paidByPtr, amountPtr, splitAmongArrPtr, splitAmong.length);
     checkLedgerError(err);
-    await this.#drainEvents();
   }
   async balanceOf(person) {
     const c = await core();
@@ -210,28 +222,30 @@ export class Ledger {
     const outPtr = alloc(16);
     const err = c.exports.zmp_ledger_balance_of(this.#handle, personPtr, outPtr);
     checkLedgerError(err);
-    await this.#drainEvents();
     return readMoney(mem, outPtr);
   }
   async settle() {
     const c = await core();
     const mem = c.exports.memory;
     const alloc = (n) => c.exports.zmp_alloc(n);
-    const outPtr = alloc(32);
-    const err = c.exports.zmp_ledger_settle_sync(this.#handle, outPtr);
-    checkLedgerError(err);
-    await this.#drainEvents();
-    return readReceipt(mem, outPtr);
+    const ctxId = nextCtxId++;
+    const done = new Promise((resolve, reject) => {
+      settleWaiters.set(ctxId, { resolve, reject, mem: c.exports.memory });
+    });
+    c.exports.zmp_ledger_settle(this.#handle, c.exports.zmp_wasm_settle_on_done(), ctxId);
+    c.exports.zmp_run_event_loop();
+    return done;
   }
-  /** Registers `listener` and enables the wasm-side event queue
-   * (zmp_ledger_enable_event_queue) the first time this is called.
-   * Events are delivered by draining that queue right after every
-   * other method call below — see #drainEvents's doc comment for why
-   * that is correct, not a stopgap, given this v0 core. Listener
-   * type: `(event: SyncEvent) => void`. */
+  /** Registers `listener` through the SAME zmp_ledger_set_listener
+   * C-ABI path every native platform uses: the wasm bridge hands over
+   * the module's own trampoline (see zmpCallbackImports). Events fire
+   * synchronously inside the causing call and are delivered to
+   * `listener` on a microtask. Type: `(event: SyncEvent) => void`. */
   async onSync(listener) {
     this.#listener = listener;
     const c = await core();
-    c.exports.zmp_ledger_enable_event_queue(this.#handle);
+    const ctxId = nextCtxId++;
+    syncListeners.set(ctxId, { fn: (ev) => this.#listener?.(ev), mem: c.exports.memory });
+    c.exports.zmp_ledger_set_listener(this.#handle, c.exports.zmp_wasm_sync_listener(), ctxId);
   }
 }

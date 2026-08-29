@@ -381,6 +381,56 @@ function generateObjectClass(m, obj) {
     const cb = obj.methods.find((mo) => mo.is_callback_registration);
     return cb?.callback_event_type ? m.bareName(cb.callback_event_type) : null;
   })();
+  const asyncMethod = obj.methods.find((mo) => mo.is_async);
+
+  // The wasm callback bridge (zmp_abi.h's wasm-only section): JS can't
+  // mint C function pointers, so the module exports its own trampolines'
+  // table indices (zmp_wasm_settle_on_done / zmp_wasm_sync_listener) and
+  // forwards into two mandatory host imports. The registries below route
+  // the integer ctx ids back to the right Promise resolver / listener.
+  out.push(`// ---- the wasm callback bridge (see zmp_abi.h) ----------------------------`);
+  out.push(`// ctx ids start at 1: 0 would read as a NULL ctx on the wasm side.`);
+  out.push(`const settleWaiters = new Map();`);
+  out.push(`const syncListeners = new Map();`);
+  out.push(`let nextCtxId = 1;`);
+  out.push();
+  out.push(`/** The env imports every host of this module must supply — merge into`);
+  out.push(" * the instantiation imports: `{ env: { ...zmpCallbackImports(), ... } }`.");
+  out.push(` * Both handlers decode EAGERLY: the wire pointers are stack-locals in`);
+  out.push(` * the wasm caller and die when the import returns. */`);
+  out.push(`export function zmpCallbackImports() {`);
+  out.push(`  return {`);
+  if (asyncMethod) {
+    const retBare = m.bareName(asyncMethod.return_type);
+    const errBare = asyncMethod.throws ? m.bareName(asyncMethod.throws) : null;
+    out.push(`    zmp_host_settle_done(err, receiptPtr, ctx) {`);
+    out.push(`      const waiter = settleWaiters.get(ctx);`);
+    out.push(`      if (!waiter) return;`);
+    out.push(`      settleWaiters.delete(ctx); // one-shot`);
+    out.push(`      if (err === 0) {`);
+    out.push(`        waiter.resolve(read${retBare}(waiter.mem, receiptPtr));`);
+    out.push(`      } else {`);
+    if (errBare) {
+      out.push(`        try { check${errBare}(err); } catch (e) { waiter.reject(e); }`);
+    } else {
+      out.push("        waiter.reject(new Error(`wire error ${err}`));");
+    }
+    out.push(`      }`);
+    out.push(`    },`);
+  }
+  if (hasCallbackReg && eventTypeName) {
+    out.push(`    zmp_host_sync_event(eventPtr, ctx) {`);
+    out.push(`      const entry = syncListeners.get(ctx);`);
+    out.push(`      if (!entry) return;`);
+    out.push(`      const decoded = read${eventTypeName}(entry.mem, eventPtr);`);
+    out.push(`      // The listener fires while the module holds the handle lock —`);
+    out.push(`      // deliver on a microtask so user code never runs inside the call.`);
+    out.push(`      queueMicrotask(() => entry.fn(decoded));`);
+    out.push(`    },`);
+  }
+  out.push(`  };`);
+  out.push(`}`);
+  out.push();
 
   out.push(`export class ${bare} {`);
   out.push(`  #handle;`);
@@ -388,26 +438,6 @@ function generateObjectClass(m, obj) {
   out.push(`  constructor(handle) { this.#handle = handle; ${bare}Registry.register(this, handle, this); }`);
   out.push();
 
-  if (hasCallbackReg && eventTypeName) {
-    out.push(`  /** Delivers every event queued since the last drain — real, not a`);
-    out.push(`   * stub, because the v0 core (runtime/core/event_loop.zig) resolves`);
-    out.push(`   * synchronously: by the time any mutating call below returns, every`);
-    out.push(`   * event it caused is already sitting in the wasm-side queue that`);
-    out.push(`   * zmp_ledger_enable_event_queue registers. Draining right after each`);
-    out.push(`   * call is therefore delivery at the correct moment, not a hack —`);
-    out.push(`   * it just isn't the reentrant callback the manifest's shape implies,`);
-    out.push(`   * which needs the wasm function-pointer-table bridge (Phase 2+). */`);
-    out.push(`  async #drainEvents() {`);
-    out.push(`    if (!this.#listener) return;`);
-    out.push(`    const c = await core();`);
-    out.push(`    const mem = c.exports.memory;`);
-    out.push(`    const evPtr = c.exports.zmp_alloc(${sizeOfReturn(m, eventTypeName)});`);
-    out.push(`    while (c.exports.zmp_ledger_drain_event(this.#handle, evPtr)) {`);
-    out.push(`      this.#listener(read${eventTypeName}(mem, evPtr));`);
-    out.push(`    }`);
-    out.push(`  }`);
-    out.push();
-  }
 
   // constructor (init)
   if (obj.constructor) {
@@ -445,16 +475,17 @@ function generateMethod(m, objBare, method, hasCallbackReg) {
 
   if (method.is_callback_registration) {
     const eventType = method.callback_event_type ? m.bareName(method.callback_event_type) : "unknown";
-    out.push(`  /** Registers \`listener\` and enables the wasm-side event queue`);
-    out.push(`   * (zmp_ledger_enable_event_queue) the first time this is called.`);
-    out.push(`   * Events are delivered by draining that queue right after every`);
-    out.push(`   * other method call below — see #drainEvents's doc comment for why`);
-    out.push(`   * that is correct, not a stopgap, given this v0 core. Listener`);
-    out.push(`   * type: \`(event: ${eventType}) => void\`. */`);
+    out.push(`  /** Registers \`listener\` through the SAME zmp_ledger_set_listener`);
+    out.push(`   * C-ABI path every native platform uses: the wasm bridge hands over`);
+    out.push(`   * the module's own trampoline (see zmpCallbackImports). Events fire`);
+    out.push(`   * synchronously inside the causing call and are delivered to`);
+    out.push(`   * \`listener\` on a microtask. Type: \`(event: ${eventType}) => void\`. */`);
     out.push(`  async ${camel}(listener) {`);
     out.push(`    this.#listener = listener;`);
     out.push(`    const c = await core();`);
-    out.push(`    c.exports.zmp_ledger_enable_event_queue(this.#handle);`);
+    out.push(`    const ctxId = nextCtxId++;`);
+    out.push(`    syncListeners.set(ctxId, { fn: (ev) => this.#listener?.(ev), mem: c.exports.memory });`);
+    out.push(`    c.exports.zmp_ledger_set_listener(this.#handle, c.exports.zmp_wasm_sync_listener(), ctxId);`);
     out.push(`  }`);
     out.push();
     return out;
@@ -493,35 +524,35 @@ function generateMethod(m, objBare, method, hasCallbackReg) {
   }
 
   const returnsRecord = method.return_type !== "void" && !isPrimitive(method.return_type);
-  if (returnsRecord) {
-    out.push(`    const outPtr = alloc(${sizeOfReturn(m, method.return_type)});`);
-    argExprs.push(`outPtr`);
-  }
 
   if (method.is_async) {
-    // Fire-and-callback (§7) needs a genuine C function pointer for
-    // on_done, which a JS host can't supply without a wasm indirect-
-    // call-table bridge (Phase 2+ scope — see the note on
-    // zmp_ledger_settle_sync in lib.zig). This generator instead calls
-    // the "_sync" companion export by convention: valid ONLY because
-    // the current event loop is a synchronous FIFO drain, so by the
-    // time that call returns, completion has unconditionally already
-    // happened. Every async method needs such a companion for this to
-    // work — today that's only `settle`, since it's the only async
-    // method that exists. A real event loop backend removes both the
-    // companion export and this code path, not just makes it faster.
-    out.push(`    const err = c.exports.${wireFnName}_sync(${argExprs.join(", ")});`);
-    if (method.throws) out.push(`    check${m.bareName(method.throws)}(err);`);
-    if (hasCallbackReg) out.push(`    await this.#drainEvents();`);
-    if (returnsRecord) out.push(`    return read${m.bareName(method.return_type)}(mem, outPtr);`);
+    // Fire-and-callback (§7) through the SAME C export every native
+    // platform uses: the wasm bridge (zmp_wasm_settle_on_done) hands
+    // over the module's own trampoline as the C function pointer, the
+    // ctx id routes the completion back through settleWaiters, and the
+    // explicit zmp_run_event_loop() pump drives the v0 synchronous loop
+    // — the bridge removed the callback workaround, not the need to
+    // pump. The result arrives via the completion's receipt pointer, so
+    // no outPtr argument exists on this path.
+    out.push(`    const ctxId = nextCtxId++;`);
+    out.push(`    const done = new Promise((resolve, reject) => {`);
+    out.push(`      settleWaiters.set(ctxId, { resolve, reject, mem: c.exports.memory });`);
+    out.push(`    });`);
+    out.push(`    c.exports.${wireFnName}(${argExprs.join(", ")}, c.exports.zmp_wasm_settle_on_done(), ctxId);`);
+    out.push(`    c.exports.zmp_run_event_loop();`);
+    out.push(`    return done;`);
     out.push(`  }`);
     out.push();
     return out;
   }
 
+  if (returnsRecord) {
+    out.push(`    const outPtr = alloc(${sizeOfReturn(m, method.return_type)});`);
+    argExprs.push(`outPtr`);
+  }
+
   out.push(`    const err = c.exports.${wireFnName}(${argExprs.join(", ")});`);
   if (method.throws) out.push(`    check${m.bareName(method.throws)}(err);`);
-  if (hasCallbackReg) out.push(`    await this.#drainEvents();`);
   if (returnsRecord) {
     out.push(`    return read${m.bareName(method.return_type)}(mem, outPtr);`);
   } else if (isPrimitive(method.return_type) && method.return_type !== "void") {

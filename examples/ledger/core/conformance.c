@@ -14,10 +14,11 @@
  * Nothing previously called zmp_ledger_init/add_person/... as a real C
  * caller would. This program is that caller.
  *
- * Unlike the wasm target, native callers get the REAL callback-based
- * zmp_ledger_settle — a C function pointer is a C function pointer here,
- * no bridge needed — so this test exercises that path instead of the
- * wasm-only zmp_ledger_settle_sync.
+ * Native callers hand zmp_ledger_settle a REAL C function pointer with
+ * no ceremony; the wasm target reaches the same export through the
+ * bridge in zmp_abi.h's wasm-only section (its own workout lives in
+ * examples/ledger/platforms/web/test/run.mjs) — one path, two ways of
+ * minting the pointer.
  */
 #include "zmp_abi.h"
 #include <stdio.h>

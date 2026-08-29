@@ -498,13 +498,12 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   `ledger.Ledger.settleAsync`'s posted task, which locks/unlocks around
   its *entire* body — both the normal-completion branch and the
   already-settled early-return branch, proven separately by a test that
-  counts lock/unlock calls through both paths. `zmp_ledger_settle_sync`
-  correctly passes `null` instead: it already holds the same handle's
-  lock across its own synchronous drain, and a second guard-driven lock
-  attempt on that same non-reentrant mutex, from the same thread, would
-  deadlock rather than add protection — a mistake worth naming since it's
-  exactly the kind of subtle self-deadlock this kind of locking code
-  invites. `tools/genabi` was extended to recognize and hide `?Guard`
+  counts lock/unlock calls through both paths. (The since-deleted
+  `zmp_ledger_settle_sync` passed `null` instead — it held the same
+  handle's lock across its own synchronous drain, and a second
+  guard-driven lock attempt on that same non-reentrant mutex would have
+  deadlocked; the self-deadlock lesson outlived the export.)
+  `tools/genabi` was extended to recognize and hide `?Guard`
   parameters from the generated manifest, the same way it already hides
   `Allocator` and `*EventLoop` — confirmed by a bindings-drift check
   showing zero change to `zmp.abi.json` despite `settle`'s Zig signature
@@ -552,21 +551,23 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   first (so records showed only their first field), a `core()` that
   re-instantiated the wasm module on every call (destroying the handle
   table between method calls), and the wasm32-wire-layout bug above.
-* **`settle()` and `onSync()` genuinely work on the web target**,
-  without the wasm function-pointer-table bridge a naive reading of §7
-  would assume they need. The reasoning, not a shortcut: this v0's
-  `EventLoop` (`runtime/core/event_loop.zig`) is a synchronous FIFO
-  drain, so by the time any call that can trigger completion or an
-  event *returns*, that outcome has unconditionally already happened.
-  `lib.zig` exposes `zmp_ledger_settle_sync` (start + drain + read the
-  now-guaranteed-resolved result, in one call) alongside the callback-
-  based `zmp_ledger_settle` that native platforms use, and a small
-  per-handle event queue (`zmp_ledger_enable_event_queue` /
-  `zmp_ledger_drain_event`) that the generated binding drains right
-  after every mutating call. Both are explicitly documented in `lib.zig`
-  and `zmp_abi.h` as valid *only* because the event loop is synchronous
-  today — a real epoll/kqueue/JS-microtask-backed event loop (Phase 2/3)
-  removes these exports, not just replaces them with something faster.
+* **The web target drives the SAME `zmp_ledger_settle` /
+  `zmp_ledger_set_listener` C-ABI path as every native platform** — the
+  wasm callback bridge closed the gap the old `_sync`/event-queue
+  workarounds papered over (deleted, not deprecated: their own doc
+  comments demanded it). JS cannot mint a C function pointer, but it
+  doesn't need to: on wasm32 a function pointer IS an index into the
+  module's indirect function table, so `lib.zig` ships two in-module
+  trampolines and exports their table indices
+  (`zmp_wasm_settle_on_done` / `zmp_wasm_sync_listener`); a JS host
+  passes the index where the C ABI wants a pointer plus an integer ctx
+  id, and the trampolines forward into two mandatory `env` imports
+  (`zmp_host_settle_done` / `zmp_host_sync_event`) that route ctx back
+  through a JS-side registry. Honesty note: the bridge removed the
+  *callback* workaround, not the need to pump — the generated binding
+  still calls `zmp_run_event_loop()` explicitly after starting async
+  work, because the v0 loop is a synchronous FIFO; a Phase-3 loop
+  changes the pump, not this path.
 * **`zmp.platform.Reactor` — Phase 3's foundation primitive, a real
   first step, deliberately not the whole thing** — a genuine
   readiness-polling backend (`epoll` on Linux/Android via raw syscalls,
@@ -893,8 +894,8 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   domain logic directly; the wasm harness exercises the C ABI, but only
   on wasm). It uses the real callback-based `zmp_ledger_settle` and
   `zmp_ledger_set_listener` — genuine C function pointers, no bridge
-  needed on a native target — rather than the wasm-only `_sync`/queue
-  workarounds above. Writing it immediately found a real, standing bug:
+  needed on a native target; the wasm binding now drives the same two
+  exports through the trampoline bridge. Writing it immediately found a real, standing bug:
   `zmp_abi.h` declared `zmp_sync_event` as an actual C `union`, but the
   Zig implementation (`wire.ZmpSyncEvent`) had always been the flat,
   every-field-present struct described in its own comment — the header
@@ -1139,11 +1140,13 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   `balance(of:)` label rewording), not names.
 * Real platform builds: an actual XCFramework, AAR, or npm package — this
   sandbox can't invoke Xcode or the Android toolchain to produce them.
-* The wasm function-pointer-table bridge for real *reentrant* callbacks
-  — not needed for the current single-threaded, synchronous event loop
-  (see `zmp_ledger_settle_sync` / the event queue above), but required
-  the moment a real async backend lands and completion can no longer be
-  assumed to have already happened by the time a call returns.
+* ~~The wasm function-pointer-table bridge~~ — done, and it deleted the
+  three workaround exports (`settle_sync`, `enable_event_queue`,
+  `drain_event`) whose own docs demanded removal: the module exports its
+  trampolines' table indices and JS supplies two host imports (see the
+  bullet above and zmp_abi.h's wasm-only section). This is also the
+  prerequisite the Phase-2/3 async event loop needed — completion no
+  longer has to be assumed synchronous for the web binding to work.
 * `zmp package ios`/`android` — a real XCFramework or AAR, which needs
   Xcode or the Android SDK; `zmp package web`'s npm tarball is done (see
   below).

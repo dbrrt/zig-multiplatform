@@ -19,23 +19,42 @@ const wasmPath = fileURLToPath(new URL("../ledger_core.wasm", import.meta.url));
 const bytes = await readFile(wasmPath);
 
 // The browser build has no wall clock of its own: runtime/platform/wasm.zig
-// declares `env.zmp_host_now_ms` as a wasm import, and instantiation FAILS
-// here if the host doesn't provide it — a loud error at load time instead
-// of a silently wrong timestamp. This is the per-platform isolation made
-// visible in the binary: `WebAssembly.Module.imports()` on this module
-// lists exactly this one function.
+// declares `env.zmp_host_now_ms` as a wasm import — and lib.zig's wasm
+// callback bridge adds env.zmp_host_settle_done / env.zmp_host_sync_event
+// (see zmp_abi.h's bridge section). Instantiation FAILS here if the host
+// doesn't provide them — a loud error at load time instead of a silently
+// wrong timestamp or a callback into nowhere.
 await WebAssembly.instantiate(bytes, {}).then(
   () => {
-    throw new Error("instantiation without the host clock should have failed");
+    throw new Error("instantiation without the host imports should have failed");
   },
   () => {
-    console.log("✓ platform contract: instantiation without env.zmp_host_now_ms is rejected");
+    console.log("✓ platform contract: instantiation without the env host imports is rejected");
   },
 );
 
+// The bridge handlers used by the settle/listener sections below. Both
+// decode EAGERLY: the pointers are stack-locals on the wasm side.
+let settleDone = null; // { err, settlementId, settledAtUnixMs } | null
+const syncEvents = [];
 const hostImports = {
   env: {
     zmp_host_now_ms: () => Date.now(),
+    zmp_host_settle_done: (err, receiptPtr, ctx) => {
+      const view = new DataView(memory.buffer);
+      const idPtr = view.getUint32(receiptPtr + 0, true);
+      const idLen = view.getUint32(receiptPtr + 4, true);
+      settleDone = {
+        err,
+        ctx,
+        settlementId: new TextDecoder().decode(new Uint8Array(memory.buffer, idPtr, idLen)),
+        settledAtUnixMs: view.getBigInt64(receiptPtr + 8, true),
+      };
+    },
+    zmp_host_sync_event: (eventPtr, ctx) => {
+      const view = new DataView(memory.buffer);
+      syncEvents.push({ tag: view.getInt32(eventPtr + 0, true), ctx });
+    },
   },
 };
 const { instance } = await WebAssembly.instantiate(bytes, hostImports);
@@ -113,18 +132,36 @@ const balance = readMoney(balanceOutPtr);
 assert.equal(balance.cents, 0n, "alice paid 100 and owes a 100/1 share, net balance should be 0");
 console.log("✓ zmp_ledger_balance_of: alice's balance =", balance.cents.toString(), "cents");
 
-// --- zmp_ledger_settle: proves the fire-and-callback boundary is reachable from wasm ---
-// A genuine C-function-pointer callback needs a WebAssembly.Table entry
-// wired as the wasm module's indirect-call table, which this
-// freestanding build doesn't export — that wiring is real work (it's
-// what a generated TS `settle(): Promise<Receipt>` would set up once,
-// not per call) and is Phase 2 scope per the roadmap. What's proven here
-// instead, directly: the event loop genuinely defers work inside wasm,
-// not just in the native Zig tests.
-const preRunErr = exports.zmp_ledger_balance_of(handle, balancePersonPtr, balanceOutPtr);
-assert.equal(preRunErr, OK);
-exports.zmp_run_event_loop(); // drains an empty queue — proves the export is callable and returns
-console.log("✓ zmp_run_event_loop: callable from JS, drains without trapping");
+// --- the listener, through the SAME zmp_ledger_set_listener path as native ---
+// The bridge getter returns the module's own trampoline's table index;
+// the expense above fired BEFORE registration, so register now and fire
+// another to prove synchronous delivery inside the causing call.
+const listenerFnIdx = exports.zmp_wasm_sync_listener();
+exports.zmp_ledger_set_listener(handle, listenerFnIdx, 42);
+const expense2PaidByPtr = writePerson("alice", "Alice");
+const expense2MoneyPtr = writeMoney(50, currencyUsd);
+const expense2SplitPtr = writePerson("alice", "Alice"); // one-element contiguous zmp_person array
+assert.equal(exports.zmp_ledger_add_expense(handle, expense2PaidByPtr, expense2MoneyPtr, expense2SplitPtr, 1), OK);
+assert.equal(syncEvents.length, 1, "the listener fired synchronously inside add_expense");
+assert.equal(syncEvents[0].tag, 0, "tag 0 = expense_added");
+assert.equal(syncEvents[0].ctx, 42, "ctx round-tripped through the trampoline");
+console.log("✓ wasm bridge: listener fired synchronously via zmp_ledger_set_listener (conformance.c's exact path)");
+
+// --- zmp_ledger_settle: the fire-and-callback boundary, THROUGH the bridge ---
+// Mirrors conformance.c: settle does not resolve inline (the async
+// boundary decouples call-return from result-ready), then one
+// zmp_run_event_loop() pump fires the completion through the module's
+// own trampoline into env.zmp_host_settle_done.
+const settleFnIdx = exports.zmp_wasm_settle_on_done();
+exports.zmp_ledger_settle(handle, settleFnIdx, 7);
+assert.equal(settleDone, null, "settle() must not resolve inline");
+exports.zmp_run_event_loop();
+assert.notEqual(settleDone, null, "the completion fires from inside zmp_run_event_loop");
+assert.equal(settleDone.err, OK);
+assert.equal(settleDone.ctx, 7, "ctx round-tripped through the trampoline");
+assert.equal(settleDone.settlementId, "settlement-1", "identical to every other target's result");
+assert.ok(settleDone.settledAtUnixMs > 0n);
+console.log("✓ wasm bridge: settle resolved via zmp_ledger_settle + pump (conformance.c's exact path):", settleDone.settlementId);
 
 // --- zmp_ledger_release: lifecycle proof — the generation check works across the wasm boundary too ---
 exports.zmp_ledger_release(handle);

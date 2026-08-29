@@ -138,11 +138,15 @@ export class Ledger {
   settle(): Promise<Receipt> {
     return new Promise(async (resolve, reject) => {
       const c = await core();
-      const callbackId = registerCompletion(c, (errCode, receiptPtr) => {
+      const ctxId = registerCompletion(c, (errCode, receiptPtr) => {
         if (errCode !== 0) reject(new LedgerError(ERROR_CODES[errCode - 1] ?? "unknown-person"));
         else resolve(readReceipt(c, receiptPtr));
       });
-      (c.exports.zmp_ledger_settle as (h: bigint, cb: number) => void)(this.#handle, callbackId);
+      // The SAME 3-arg C export every native platform calls; the function
+      // pointer is the module's own bridge trampoline (zmp_abi.h's
+      // wasm-only section), the ctx id routes back through hostImports().
+      const fnIdx = (c.exports.zmp_wasm_settle_on_done as () => number)();
+      (c.exports.zmp_ledger_settle as (h: bigint, fn: number, ctx: number) => void)(this.#handle, fnIdx, ctxId);
       (c.exports.zmp_run_event_loop as () => void)(); // drives the completion callback above (§7)
     });
   }
@@ -150,8 +154,9 @@ export class Ledger {
   async onSync(listener: (event: SyncEvent) => void): Promise<void> {
     this.#listener = listener;
     const c = await core();
-    const trampolineId = registerListener(c, (eventPtr) => this.#listener?.(readSyncEvent(c, eventPtr)));
-    (c.exports.zmp_ledger_set_listener as (h: bigint, cb: number) => void)(this.#handle, trampolineId);
+    const ctxId = registerListener(c, (eventPtr) => this.#listener?.(readSyncEvent(c, eventPtr)));
+    const fnIdx = (c.exports.zmp_wasm_sync_listener as () => number)();
+    (c.exports.zmp_ledger_set_listener as (h: bigint, fn: number, ctx: number) => void)(this.#handle, fnIdx, ctxId);
   }
 }
 
@@ -159,8 +164,12 @@ export class Ledger {
 // writeString / withPerson / withMoney / withPersonArray / readMoney /
 // readReceipt / readSyncEvent / registerCompletion / registerListener /
 // currencyIndex / hostImports implement the (ptr, len) buffer conventions
-// from zmp_abi.h against the wasm linear memory — every one of them is
-// worked out concretely, not elided, in examples/ledger/platforms/web/test/run.mjs, which
+// from zmp_abi.h against the wasm linear memory. registerCompletion /
+// registerListener hand out the integer ctx ids the wasm callback bridge
+// routes back through hostImports()'s env.zmp_host_settle_done /
+// env.zmp_host_sync_event handlers (decode eagerly; deliver listeners on
+// a microtask). Every one of them is worked out concretely, not elided,
+// in examples/ledger/platforms/web/test/run.mjs, which
 // actually runs against the compiled ledger_core.wasm; this file states
 // their signatures so the class body above reads the way a real
 // generator's output would.
