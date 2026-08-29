@@ -8,6 +8,22 @@ const std = @import("std");
 // vendoring a copy; that's `zmp build.zig.zon` integration, still
 // roadmap — see the ZMP repo's README.)
 
+/// Mirrors the ZMP repo's own attachSqlite (see that build.zig for the
+/// full why-comment): zmp.db links the vendored sqlite3.c exactly on the
+/// targets whose platform caps declare has_db = true — linux-non-android
+/// and macos, the targets whose libc headers zig bundles.
+fn attachSqlite(zmp_std: *std.Build.Module, b: *std.Build, target: std.Build.ResolvedTarget) void {
+    const os = target.result.os.tag;
+    const has_db = (os == .linux and !target.result.abi.isAndroid()) or os == .macos;
+    if (!has_db) return;
+    zmp_std.link_libc = true;
+    zmp_std.addIncludePath(b.path("vendor/zmp/vendor/sqlite"));
+    zmp_std.addCSourceFile(.{
+        .file = b.path("vendor/zmp/vendor/sqlite/sqlite3.c"),
+        .flags = &.{ "-DSQLITE_OMIT_LOAD_EXTENSION", "-DSQLITE_THREADSAFE=1" },
+    });
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -23,6 +39,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     zmp_std.addImport("zmp", zmp);
+    attachSqlite(zmp_std, b, target);
 
     const api = b.createModule(.{
         .root_source_file = b.path("core/api.zig"),
@@ -81,6 +98,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     genabi_zmp_std.addImport("zmp", genabi_zmp);
+    attachSqlite(genabi_zmp_std, b, b.graph.host);
     genabi_api.addImport("zmp_std", genabi_zmp_std);
     const genabi_wire = b.createModule(.{
         .root_source_file = b.path("core/wire.zig"),
@@ -93,6 +111,9 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     genabi_root.addImport("target_api", genabi_api);
+    // Parameter names come from a source scan of the same file — see the
+    // ZMP repo's buildGenabi for the pairing rule.
+    genabi_root.addAnonymousImport("target_api_source", .{ .root_source_file = b.path("core/api.zig") });
     genabi_root.addImport("target_wire", genabi_wire);
     const genabi = b.addExecutable(.{ .name = "genabi", .root_module = genabi_root });
     const genabi_run = b.addRunArtifact(genabi);

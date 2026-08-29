@@ -86,6 +86,23 @@ pub const Capabilities = struct {
     /// arbitrary fd to poll in a browser sandbox; WASI preview1 has no
     /// multi-fd readiness call).
     has_reactor: bool,
+    /// `zmp.db` is real here: build.zig's `attachSqlite` links the
+    /// vendored sqlite3.c (vendor/sqlite/) into every artifact whose
+    /// target this flag is true for — the flag and the link decision are
+    /// a PAIRING (see attachSqlite's why-comment), not two independent
+    /// facts, because a true flag without the linked C source is
+    /// undefined `sqlite3_*` symbols at final link. True where zig can
+    /// actually compile sqlite3.c from this host: linux-non-android
+    /// (bundled glibc/musl headers; run-verified) and macos (bundled
+    /// Apple libc headers; matrix-proven to build). False on android
+    /// and ios — sqlite would run fine there, but compiling it needs
+    /// the NDK's / Apple SDK's libc headers, which zig does not bundle
+    /// (link sqlite in the platform build instead); false on Windows
+    /// (can't be run-verified here, the same honesty rule as its file
+    /// I/O) and both sides of wasm (no libc/VFS). Deliberately NOT
+    /// reusing has_file_io: this flag makes a build-pairing claim file
+    /// I/O doesn't.
+    has_db: bool,
 };
 
 pub const caps: Capabilities = impl.caps;

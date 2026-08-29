@@ -23,6 +23,7 @@ pub const caps = @import("platform.zig").Capabilities{
     // module doc comment) is where a real backend belongs, the same way
     // its file I/O/sockets already work through the generic libc path.
     .has_reactor = false,
+    .has_db = false,
 };
 
 pub const readFileAlloc = shared.libc_fs.readFileAlloc;

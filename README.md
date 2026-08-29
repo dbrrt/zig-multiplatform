@@ -1167,8 +1167,17 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   keychain/keystore for *holding* a derived key at rest, and anything
   TLS-shaped (secure random generation and key derivation via
   HKDF/PBKDF2 are both done now — see above).
-* `zmp.db` (needs a real external library — SQLite — this codebase
-  doesn't yet link on any target).
+* ~~`zmp.db`~~ — real: embedded SQL over the vendored SQLite
+  amalgamation (vendor/sqlite/, the repo's first external C source and
+  zmp-std's first libc dependency — provenance, flags, and the
+  caps.has_db↔attachSqlite pairing rule documented there and in
+  build.zig). open/exec/prepared statements with bound params and typed
+  int64/text columns, run-verified on linux against the real library
+  (the first test literally checks sqlite3_libversion()); macos
+  matrix-proven to build. Honest residuals: android/ios need the
+  NDK/Apple-SDK libc headers zig doesn't bundle, windows can't be
+  run-verified here, wasm has no VFS — all NotImplementedOnThisPlatform;
+  blob/f64 columns and a typed row-mapper are stated v0 gaps.
 * A real kqueue backend for Apple; a real (completion-based, not
   readiness-based) async backend for Windows via IOCP.
   (`getAsync`'s former connect/send blocking gap is closed — see the

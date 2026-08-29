@@ -47,6 +47,7 @@ pub const caps = @import("platform.zig").Capabilities{
     // general fd-readiness one usable the way epoll's `EPOLLIN`/
     // `EPOLLOUT` are.
     .has_reactor = false,
+    .has_db = false,
 };
 
 /// Host-provided wall clock for the browser build. The JS glue must

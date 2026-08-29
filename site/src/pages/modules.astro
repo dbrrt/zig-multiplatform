@@ -5,7 +5,7 @@ import StatusPill from '../components/StatusPill.astro';
 
 const modules = [
   { name: 'crypto', status: 'real', note: 'CSPRNG, SHA-256, HMAC. No external deps; own implementation, tested against known vectors.' },
-  { name: 'db', status: 'gap', note: 'Named on the roadmap (phase 04), unscoped beyond the name — needs a real external library (SQLite) this codebase does not yet link on any target.' },
+  { name: 'db', status: 'partial', note: 'Real embedded SQL over the vendored SQLite amalgamation (the repo\'s first external C source): open/exec/prepared statements with bound params and typed columns, run-verified on linux against the real library. Partial: available where zig bundles the libc headers sqlite needs (linux, macos) — android/ios need the NDK/SDK toolchain, windows can\'t be run-verified here, wasm has no VFS.' },
   { name: 'http', status: 'partial', note: 'get() real (blocking by design); getAsync() fully non-blocking across connect, send, read — the EINPROGRESS/SO_ERROR dance included. Content-Length and chunked transfer-encoding both honored. Partial: plaintext-only (no TLS), and getAsync is Linux/Android-only (needs the epoll reactor).' },
   { name: 'log', status: 'real', note: 'Structured leveled logging, platform-appropriate sink.' },
   { name: 'serde', status: 'real', note: 'JSON encode/decode over the same reflection genabi uses for the wire manifest.' },
@@ -47,7 +47,7 @@ const legend = [
 
   <section class="section">
     <div class="container">
-      <SectionHeading index="§01" eyebrow="zmp-std" title="8 modules under zmp-std/" />
+      <SectionHeading index="§01" eyebrow="zmp-std" title="9 modules under zmp-std/" />
       <div class="table-wrap">
         <table>
           <thead>

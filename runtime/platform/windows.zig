@@ -24,6 +24,7 @@ pub const caps = @import("platform.zig").Capabilities{
     // attempted as one. A real Windows async backend deserves its own
     // completion-based design, not a forced fit into this shape.
     .has_reactor = false,
+    .has_db = false,
 };
 
 /// Genuinely not implemented, not a "should work, untested" guess: a

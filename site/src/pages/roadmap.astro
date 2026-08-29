@@ -25,8 +25,8 @@ const phases = [
   {
     n: '04',
     title: 'zmp.db / TLS',
-    status: 'gap',
-    body: 'Neither exists yet. TLS blocks a real HTTPS getAsync — today\'s http module is plaintext-only. zmp.db is unscoped beyond the name.',
+    status: 'partial',
+    body: 'zmp.db is real now: embedded SQL over the vendored SQLite amalgamation, hand-declared externs (no cImport), gated behind a new caps.has_db — run-verified on linux, building on macos, honestly NotImplementedOnThisPlatform where zig lacks the libc headers (android/ios) or the run-verification path (windows, wasm). TLS remains the open half: it blocks a real HTTPS getAsync — today\'s http module is plaintext-only.',
   },
   {
     n: '05',
@@ -46,7 +46,7 @@ const phases = [
   <section class="page-hero">
     <div class="container">
       <div class="page-hero__meta label">Roadmap / where this is headed</div>
-      <h1>Six phases.<br />Two done. Two in progress.<br />Two named, unstarted.</h1>
+      <h1>Six phases.<br />Two done. Three in progress.<br />One named, unstarted.</h1>
       <p class="page-hero__lede">
         No phase is marked done until something built in it has been run and watched succeed —
         the same bar the rest of the site holds to.

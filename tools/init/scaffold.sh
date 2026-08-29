@@ -93,6 +93,12 @@ if [[ "$mode" == "vendor" ]]; then
   cp -r "$repo_root/zmp-std/." "$target/vendor/zmp/zmp-std/"
   cp "$repo_root/tools/genabi/main.zig" "$target/vendor/zmp/tools/genabi/main.zig"
   cp "$repo_root/tools/genabi/abihash.zig" "$target/vendor/zmp/tools/genabi/abihash.zig"
+  cp "$repo_root/tools/genabi/paramnames.zig" "$target/vendor/zmp/tools/genabi/paramnames.zig"
+  # zmp.db links the vendored SQLite amalgamation on has_db targets —
+  # the scaffolded build.zig's attachSqlite mirrors the ZMP repo's own.
+  mkdir -p "$target/vendor/zmp/vendor/sqlite"
+  cp "$repo_root/vendor/sqlite/sqlite3.c" "$target/vendor/zmp/vendor/sqlite/sqlite3.c"
+  cp "$repo_root/vendor/sqlite/README.md" "$target/vendor/zmp/vendor/sqlite/README.md"
 fi
 
 echo "scaffolded $name at $target"

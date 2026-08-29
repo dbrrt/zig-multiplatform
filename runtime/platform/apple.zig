@@ -10,6 +10,7 @@
 //! feeding the core event loop (§7).
 
 const std = @import("std");
+const builtin = @import("builtin");
 const shared = @import("shared.zig");
 
 pub const name = "apple";
@@ -30,6 +31,8 @@ pub const caps = @import("platform.zig").Capabilities{
     // different enough to deserve its own dedicated verification rather
     // than being rushed in alongside it.
     .has_reactor = false,
+    .has_db = builtin.target.os.tag == .macos, // zig bundles Apple libc
+    // headers for macos only; ios/tvos/watchos need the real SDK's
 };
 
 pub const readFileAlloc = shared.libc_fs.readFileAlloc;

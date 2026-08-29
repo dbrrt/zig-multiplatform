@@ -23,6 +23,35 @@ const matrix_targets = [_]struct { name: []const u8, query: std.Target.Query }{
     .{ .name = "android-x86_64", .query = .{ .cpu_arch = .x86_64, .os_tag = .linux, .abi = .android } },
 };
 
+/// Pairs vendor/sqlite/sqlite3.c with one zmp_std module instance exactly
+/// on the targets whose platform file declares `caps.has_db = true` —
+/// the two MUST stay in agreement or has_db targets hit undefined
+/// `sqlite3_*` symbols at final link (and a linked-but-flagged-false
+/// target would carry dead weight). The pairing, in both places:
+///   true:  linux-non-android (zig bundles glibc/musl headers) and
+///          macos (zig bundles Apple's libc headers) —
+///          runtime/platform/linux.zig + apple.zig's macos arm
+///   false: android (bionic headers ship with the NDK, which zig does
+///          not bundle — sqlite3.c can't even find <stdio.h> here),
+///          ios (Apple SDK headers, same story), windows (can't be
+///          run-verified here, the platform's own honesty rule), wasm,
+///          other
+/// Accepted cost: `zig build matrix` compiles sqlite3.c once per has_db
+/// row — flagged in vendor/sqlite/README.md; no -Ddb=off knob, which
+/// would decouple exactly this pairing.
+fn attachSqlite(zmp_std: *std.Build.Module, b: *std.Build, target: std.Build.ResolvedTarget) void {
+    const os = target.result.os.tag;
+    const has_db = (os == .linux and !target.result.abi.isAndroid()) or os == .macos;
+    if (!has_db) return;
+    zmp_std.link_libc = true;
+    zmp_std.addIncludePath(b.path("vendor/sqlite"));
+    zmp_std.addCSourceFile(.{
+        .file = b.path("vendor/sqlite/sqlite3.c"),
+        // Flag rationale lives in vendor/sqlite/README.md.
+        .flags = &.{ "-DSQLITE_OMIT_LOAD_EXTENSION", "-DSQLITE_THREADSAFE=1" },
+    });
+}
+
 /// Wires the three-module dependency chain (zmp <- zmp_std <- ledger core)
 /// for one resolved target. Each target gets its own module instances —
 /// modules carry their target, so they cannot be shared across rows.
@@ -47,6 +76,7 @@ fn coreModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
         .optimize = optimize,
     });
     zmp_std.addImport("zmp", zmp);
+    attachSqlite(zmp_std, b, target);
     const api = b.createModule(.{
         .root_source_file = b.path("examples/ledger/core/api.zig"),
         .target = target,
@@ -142,6 +172,7 @@ fn compozeAbiModuleImpl(b: *std.Build, app_root: []const u8, target: std.Build.R
         .optimize = optimize,
     });
     zmp_std.addImport("zmp", zmp);
+    attachSqlite(zmp_std, b, target);
     const api = b.createModule(.{
         .root_source_file = b.path("examples/ledger/core/api.zig"),
         .target = target,
@@ -215,6 +246,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     public_zmp_std.addImport("zmp", public_zmp);
+    attachSqlite(public_zmp_std, b, target);
 
     // compoze: the multiplatform UI library (compoze/README.md). Pure Zig,
     // platform-independent by construction — it imports nothing, not even

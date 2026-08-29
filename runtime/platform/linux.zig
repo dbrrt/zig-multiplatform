@@ -17,6 +17,7 @@ pub const caps = @import("platform.zig").Capabilities{
     .has_file_io = true,
     .has_raw_sockets = true,
     .has_reactor = true,
+    .has_db = true,
 };
 
 pub const readFileAlloc = shared.linux_syscall_fs.readFileAlloc;
