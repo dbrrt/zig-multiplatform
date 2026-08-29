@@ -1128,10 +1128,15 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   real host `.so` that a desktop JVM runs the generated binding against
   (kotlinc-guarded; hosted CI installs one). What the hand-written
   `ledger_jni.c` only sketched (4 of its 7 functions elided), the
-  generated glue does in full. Still open: genabi can't reflect Zig
-  parameter names, so generated methods take unlabeled `_ arg0:` /
-  `arg0:` parameters — replacing the hand-written surfaces needs
-  param-name extraction first.
+  generated glue does in full. Parameter names are now real:
+  genabi source-scans the api module (`@embedFile`d beside the
+  `target_api` import; a scanner miss falls back to the historical
+  `arg{d}`, so generation can never break) and the manifest carries
+  `paid_by`/`split_among`, which the generators turn into
+  `addExpense(paidBy:amount:splitAmong:)` in Swift and real names in
+  Kotlin/TS. The remaining gap to replacing the hand-written surfaces
+  is ergonomics the manifest can't express (`settledAt: Date`,
+  `balance(of:)` label rewording), not names.
 * Real platform builds: an actual XCFramework, AAR, or npm package — this
   sandbox can't invoke Xcode or the Android toolchain to produce them.
 * The wasm function-pointer-table bridge for real *reentrant* callbacks

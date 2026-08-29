@@ -17,6 +17,14 @@ const std = @import("std");
 const api = @import("target_api");
 const wire_mod = @import("target_wire");
 const abihash = @import("abihash.zig");
+const paramnames = @import("paramnames.zig");
+
+/// The api module's SOURCE, for parameter-name extraction: @typeInfo has
+/// no parameter names, so they come from a scan of the same file
+/// `target_api` compiles (build.zig wires both imports side by side so
+/// the paths cannot silently diverge). @embedFile needs no I/O — the
+/// wasm32-wasi genabi build works identically.
+const api_source = @embedFile("target_api_source");
 
 const TypeKind = enum { record, object, @"enum", error_set, tagged_union, primitive, string, list };
 
@@ -189,6 +197,13 @@ fn bareOf(comptime qualified: []const u8) []const u8 {
     }
 }
 
+/// bareOf for runtime slices (describeConstructor receives its object
+/// name as a runtime value).
+fn bareOfRuntime(qualified: []const u8) []const u8 {
+    if (std.mem.lastIndexOfScalar(u8, qualified, '.')) |i| return qualified[i + 1 ..];
+    return qualified;
+}
+
 fn primName(comptime T: type) []const u8 {
     return switch (@typeInfo(T)) {
         .int => |i| std.fmt.allocPrint(arena, "{s}{d}", .{ if (i.signedness == .signed) "i" else "u", i.bits }) catch unreachable,
@@ -258,7 +273,7 @@ fn registerNamedStruct(comptime T: type, comptime override_name: []const u8) []c
                 constructor = describeConstructor(name, @field(T, d.name));
                 continue;
             }
-            methods.append(arena, describeMethod(d.name, @field(T, d.name))) catch unreachable;
+            methods.append(arena, describeMethod(name, d.name, @field(T, d.name))) catch unreachable;
         }
         // Objects are handle-based (§4.1) — there is no `ZmpLedger` wire
         // struct to reflect on, so `wireLayoutFor` correctly finds nothing.
@@ -333,7 +348,12 @@ fn describeConstructor(object_name: []const u8, comptime func: anytype) MethodDe
         const PT = p.type.?;
         if (comptime PT == std.mem.Allocator) continue; // supplied by the runtime on every platform
         params.append(arena, .{
-            .name = std.fmt.allocPrint(arena, "arg{d}", .{i}) catch unreachable,
+            // The source scan indexes by the same raw @typeInfo position
+            // `i`, so the skip rules above are never re-implemented; a
+            // scanner miss falls back to the historical arg{d} spelling —
+            // a degraded name, never a broken manifest.
+            .name = paramnames.paramName(api_source, bareOfRuntime(object_name), "init", i) orelse
+                std.fmt.allocPrint(arena, "arg{d}", .{i}) catch unreachable,
             .type_ref = typeRef(PT),
             .is_list = isList(PT),
         }) catch unreachable;
@@ -367,7 +387,7 @@ fn isFutureType(comptime T: type) bool {
     return std.mem.indexOf(u8, @typeName(T), "Future(") != null;
 }
 
-fn describeMethod(name: []const u8, comptime func: anytype) MethodDesc {
+fn describeMethod(container: []const u8, name: []const u8, comptime func: anytype) MethodDesc {
     const info = @typeInfo(@TypeOf(func)).@"fn";
     var params: std.ArrayListUnmanaged(Param) = .empty;
     inline for (info.params, 0..) |p, i| {
@@ -388,7 +408,9 @@ fn describeMethod(name: []const u8, comptime func: anytype) MethodDesc {
             continue;
         }
         params.append(arena, .{
-            .name = std.fmt.allocPrint(arena, "arg{d}", .{i}) catch unreachable,
+            // Same raw-index scan + arg{d} fallback as describeConstructor.
+            .name = paramnames.paramName(api_source, bareOfRuntime(container), name, i) orelse
+                std.fmt.allocPrint(arena, "arg{d}", .{i}) catch unreachable,
             .type_ref = typeRef(PT),
             .is_list = isList(PT),
         }) catch unreachable;

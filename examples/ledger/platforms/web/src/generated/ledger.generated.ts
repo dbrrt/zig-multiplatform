@@ -167,48 +167,48 @@ export class Ledger {
       this.#listener(readSyncEvent(mem, evPtr));
     }
   }
-  static async create(arg1) {
+  static async create(groupName) {
     const c = await core();
     const alloc = (n) => c.exports.zmp_alloc(n);
-    const nameBuf = writeString(c.exports.memory, alloc, arg1);
+    const nameBuf = writeString(c.exports.memory, alloc, groupName);
     const outPtr = alloc(8);
     const err = c.exports.zmp_ledger_init(nameBuf.ptr, nameBuf.len, outPtr);
     checkLedgerInitError(err);
     const handle = new DataView(c.exports.memory.buffer).getBigUint64(outPtr, true);
     return new Ledger(handle);
   }
-  async addPerson(arg1) {
+  async addPerson(person) {
     const c = await core();
     const mem = c.exports.memory;
     const alloc = (n) => c.exports.zmp_alloc(n);
-    const arg1Ptr = alloc(16);
-    writePerson(mem, alloc, arg1Ptr, arg1);
-    const err = c.exports.zmp_ledger_add_person(this.#handle, arg1Ptr);
+    const personPtr = alloc(16);
+    writePerson(mem, alloc, personPtr, person);
+    const err = c.exports.zmp_ledger_add_person(this.#handle, personPtr);
     checkLedgerError(err);
     await this.#drainEvents();
   }
-  async addExpense(arg1, arg2, arg3) {
+  async addExpense(paidBy, amount, splitAmong) {
     const c = await core();
     const mem = c.exports.memory;
     const alloc = (n) => c.exports.zmp_alloc(n);
-    const arg1Ptr = alloc(16);
-    writePerson(mem, alloc, arg1Ptr, arg1);
-    const arg2Ptr = alloc(16);
-    writeMoney(mem, alloc, arg2Ptr, arg2);
-    const arg3ArrPtr = alloc(arg3.length * 16);
-    arg3.forEach((item, i) => writePerson(mem, alloc, arg3ArrPtr + i * 16, item));
-    const err = c.exports.zmp_ledger_add_expense(this.#handle, arg1Ptr, arg2Ptr, arg3ArrPtr, arg3.length);
+    const paidByPtr = alloc(16);
+    writePerson(mem, alloc, paidByPtr, paidBy);
+    const amountPtr = alloc(16);
+    writeMoney(mem, alloc, amountPtr, amount);
+    const splitAmongArrPtr = alloc(splitAmong.length * 16);
+    splitAmong.forEach((item, i) => writePerson(mem, alloc, splitAmongArrPtr + i * 16, item));
+    const err = c.exports.zmp_ledger_add_expense(this.#handle, paidByPtr, amountPtr, splitAmongArrPtr, splitAmong.length);
     checkLedgerError(err);
     await this.#drainEvents();
   }
-  async balanceOf(arg1) {
+  async balanceOf(person) {
     const c = await core();
     const mem = c.exports.memory;
     const alloc = (n) => c.exports.zmp_alloc(n);
-    const arg1Ptr = alloc(16);
-    writePerson(mem, alloc, arg1Ptr, arg1);
+    const personPtr = alloc(16);
+    writePerson(mem, alloc, personPtr, person);
     const outPtr = alloc(16);
-    const err = c.exports.zmp_ledger_balance_of(this.#handle, arg1Ptr, outPtr);
+    const err = c.exports.zmp_ledger_balance_of(this.#handle, personPtr, outPtr);
     checkLedgerError(err);
     await this.#drainEvents();
     return readMoney(mem, outPtr);

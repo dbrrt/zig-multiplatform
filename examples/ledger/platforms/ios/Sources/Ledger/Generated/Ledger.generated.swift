@@ -68,10 +68,10 @@ public final class Ledger: @unchecked Sendable {
   /// The C init returns the object's main error enum (zmp_ledger_error) even
   /// though the Zig constructor's own error set is narrower — checked
   /// against LedgerError accordingly.
-  public init(_ arg0: String) throws {
+  public init(groupName: String) throws {
     var out = zmp_handle()
-    let code = arg0.withZmpBytes { arg0_ptr, arg0_len in
-        zmp_ledger_init(arg0_ptr, arg0_len, &out)
+    let code = groupName.withZmpBytes { groupName_ptr, groupName_len in
+        zmp_ledger_init(groupName_ptr, groupName_len, &out)
     }
     try LedgerError.check(code)
     self.handle = out
@@ -80,28 +80,28 @@ public final class Ledger: @unchecked Sendable {
 
   deinit { zmp_ledger_release(handle) }
 
-  public func addPerson(_ arg0: Person) throws {
-    let code = arg0.withZmpValue { arg0_ptr in
-        zmp_ledger_add_person(handle, arg0_ptr)
+  public func addPerson(person: Person) throws {
+    let code = person.withZmpValue { person_ptr in
+        zmp_ledger_add_person(handle, person_ptr)
     }
     try LedgerError.check(code)
   }
 
-  public func addExpense(_ arg0: Person, _ arg1: Money, _ arg2: [Person]) throws {
-    let code = arg0.withZmpValue { arg0_ptr in
-        arg1.withZmpValue { arg1_ptr in
-            withZmpPersonArray(arg2) { arg2_ptr, arg2_len in
-                zmp_ledger_add_expense(handle, arg0_ptr, arg1_ptr, arg2_ptr, arg2_len)
+  public func addExpense(paidBy: Person, amount: Money, splitAmong: [Person]) throws {
+    let code = paidBy.withZmpValue { paidBy_ptr in
+        amount.withZmpValue { amount_ptr in
+            withZmpPersonArray(splitAmong) { splitAmong_ptr, splitAmong_len in
+                zmp_ledger_add_expense(handle, paidBy_ptr, amount_ptr, splitAmong_ptr, splitAmong_len)
             }
         }
     }
     try LedgerError.check(code)
   }
 
-  public func balanceOf(_ arg0: Person) throws -> Money {
+  public func balanceOf(person: Person) throws -> Money {
     var out = zmp_money()
-    let code = arg0.withZmpValue { arg0_ptr in
-        zmp_ledger_balance_of(handle, arg0_ptr, &out)
+    let code = person.withZmpValue { person_ptr in
+        zmp_ledger_balance_of(handle, person_ptr, &out)
     }
     try LedgerError.check(code)
     return Money(from: out)

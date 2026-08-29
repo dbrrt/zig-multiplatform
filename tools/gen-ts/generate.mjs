@@ -7,7 +7,21 @@
 //
 // Usage: node tools/gen-ts/generate.mjs <manifest.json> <out.ts>
 import { writeFile } from "node:fs/promises";
-import { loadManifest, isPrimitive } from "../gen-common/model.mjs";
+import { loadManifest, isPrimitive, snakeToCamel } from "../gen-common/model.mjs";
+
+// Manifest param names are raw snake_case Zig identifiers (source-scanned
+// by genabi). Camelize for the JS surface, then defuse the two hazards a
+// Zig identifier can carry into JS: reserved words, and collisions with
+// the locals this generator itself emits into every method body.
+const JS_HAZARDS = new Set([
+  "new", "delete", "default", "in", "for", "class", "function", "this",
+  "typeof", "void", "let", "const", "var", "return", "arguments", "eval",
+  "c", "mem", "alloc", "outPtr", "err", "handle", "listener", "nameBuf",
+]);
+function jsParamName(name) {
+  const camel = snakeToCamel(name);
+  return JS_HAZARDS.has(camel) ? `${camel}_` : camel;
+}
 
 function tsPrimitive(typeRef) {
   switch (typeRef) {
@@ -398,7 +412,7 @@ function generateObjectClass(m, obj) {
   // constructor (init)
   if (obj.constructor) {
     const c = obj.constructor;
-    const jsParams = c.params.map((p) => `${p.name}`);
+    const jsParams = c.params.map((p) => jsParamName(p.name));
     out.push(`  static async create(${jsParams.join(", ")}) {`);
     out.push(`    const c = await core();`);
     out.push(`    const alloc = (n) => c.exports.zmp_alloc(n);`);
@@ -427,7 +441,7 @@ function generateObjectClass(m, obj) {
 function generateMethod(m, objBare, method, hasCallbackReg) {
   const out = [];
   const camel = method.name;
-  const paramNames = method.params.map((p) => p.name);
+  const paramNames = method.params.map((p) => jsParamName(p.name));
 
   if (method.is_callback_registration) {
     const eventType = method.callback_event_type ? m.bareName(method.callback_event_type) : "unknown";
@@ -455,25 +469,26 @@ function generateMethod(m, objBare, method, hasCallbackReg) {
   const wireFnName = `zmp_ledger_${toSnake(camel)}`;
   const argExprs = ["this.#handle"];
   for (const p of method.params) {
+    const name = jsParamName(p.name);
     if (isPrimitive(p.type_ref) && p.type_ref !== "string" && !p.is_list) {
-      argExprs.push(p.name);
+      argExprs.push(name);
     } else if (p.type_ref === "string" && !p.is_list) {
-      out.push(`    const ${p.name}Buf = writeString(mem, alloc, ${p.name});`);
-      argExprs.push(`${p.name}Buf.ptr`, `${p.name}Buf.len`);
+      out.push(`    const ${name}Buf = writeString(mem, alloc, ${name});`);
+      argExprs.push(`${name}Buf.ptr`, `${name}Buf.len`);
     } else if (p.is_list) {
       const elemBare = m.bareName(p.type_ref);
       const elemRec = m.records().find((r) => m.bareName(r.name) === elemBare);
       const elemSize = elemRec.wire.total_size;
-      out.push(`    const ${p.name}ArrPtr = alloc(${p.name}.length * ${elemSize});`);
-      out.push(`    ${p.name}.forEach((item, i) => write${elemBare}(mem, alloc, ${p.name}ArrPtr + i * ${elemSize}, item));`);
-      argExprs.push(`${p.name}ArrPtr`, `${p.name}.length`);
+      out.push(`    const ${name}ArrPtr = alloc(${name}.length * ${elemSize});`);
+      out.push(`    ${name}.forEach((item, i) => write${elemBare}(mem, alloc, ${name}ArrPtr + i * ${elemSize}, item));`);
+      argExprs.push(`${name}ArrPtr`, `${name}.length`);
     } else {
       const elemBare = m.bareName(p.type_ref);
       const elemRec = m.records().find((r) => m.bareName(r.name) === elemBare);
       const size = elemRec ? elemRec.wire.total_size : 16;
-      out.push(`    const ${p.name}Ptr = alloc(${size});`);
-      out.push(`    write${elemBare}(mem, alloc, ${p.name}Ptr, ${p.name});`);
-      argExprs.push(`${p.name}Ptr`);
+      out.push(`    const ${name}Ptr = alloc(${size});`);
+      out.push(`    write${elemBare}(mem, alloc, ${name}Ptr, ${name});`);
+      argExprs.push(`${name}Ptr`);
     }
   }
 

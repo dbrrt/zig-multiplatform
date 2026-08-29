@@ -61,12 +61,12 @@ static CallbackCtx *ctx_new(JNIEnv *env, jobject fn) {
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_example_ledger_generated_LedgerNative_init(JNIEnv *env, jobject thiz, jstring arg0, jintArray outErr) {
+Java_com_example_ledger_generated_LedgerNative_init(JNIEnv *env, jobject thiz, jstring groupName, jintArray outErr) {
     (void)thiz;
-    const char *arg0_buf = (*env)->GetStringUTFChars(env, arg0, NULL);
+    const char *groupName_buf = (*env)->GetStringUTFChars(env, groupName, NULL);
     zmp_handle h = 0;
-    zmp_ledger_error err = zmp_ledger_init((const uint8_t *)arg0_buf, strlen(arg0_buf), &h);
-    (*env)->ReleaseStringUTFChars(env, arg0, arg0_buf);
+    zmp_ledger_error err = zmp_ledger_init((const uint8_t *)groupName_buf, strlen(groupName_buf), &h);
+    (*env)->ReleaseStringUTFChars(env, groupName, groupName_buf);
     jint code = (jint)err;
     (*env)->SetIntArrayRegion(env, outErr, 0, 1, &code);
     return (jlong)h; /* zmp_handle is a plain uint64_t: no repacking */
@@ -79,53 +79,53 @@ Java_com_example_ledger_generated_LedgerNative_release(JNIEnv *env, jobject thiz
 }
 
 JNIEXPORT jint JNICALL
-Java_com_example_ledger_generated_LedgerNative_addPerson(JNIEnv *env, jobject thiz, jlong handle, jstring arg0Id, jstring arg0DisplayName) {
+Java_com_example_ledger_generated_LedgerNative_addPerson(JNIEnv *env, jobject thiz, jlong handle, jstring personId, jstring personDisplayName) {
     (void)thiz;
     zmp_person arg0_v;
-    const char *arg0Id_buf = (*env)->GetStringUTFChars(env, arg0Id, NULL);
-    arg0_v.id_ptr = (const uint8_t *)arg0Id_buf;
-    arg0_v.id_len = strlen(arg0Id_buf);
-    const char *arg0DisplayName_buf = (*env)->GetStringUTFChars(env, arg0DisplayName, NULL);
-    arg0_v.display_name_ptr = (const uint8_t *)arg0DisplayName_buf;
-    arg0_v.display_name_len = strlen(arg0DisplayName_buf);
+    const char *personId_buf = (*env)->GetStringUTFChars(env, personId, NULL);
+    arg0_v.id_ptr = (const uint8_t *)personId_buf;
+    arg0_v.id_len = strlen(personId_buf);
+    const char *personDisplayName_buf = (*env)->GetStringUTFChars(env, personDisplayName, NULL);
+    arg0_v.display_name_ptr = (const uint8_t *)personDisplayName_buf;
+    arg0_v.display_name_len = strlen(personDisplayName_buf);
     zmp_ledger_error err = zmp_ledger_add_person((zmp_handle)handle, &arg0_v);
-    (*env)->ReleaseStringUTFChars(env, arg0Id, arg0Id_buf);
-    (*env)->ReleaseStringUTFChars(env, arg0DisplayName, arg0DisplayName_buf);
+    (*env)->ReleaseStringUTFChars(env, personId, personId_buf);
+    (*env)->ReleaseStringUTFChars(env, personDisplayName, personDisplayName_buf);
     return (jint)err;
 }
 
 JNIEXPORT jint JNICALL
-Java_com_example_ledger_generated_LedgerNative_addExpense(JNIEnv *env, jobject thiz, jlong handle, jstring arg0Id, jstring arg0DisplayName, jlong arg1Cents, jint arg1Currency, jobjectArray arg2Ids, jobjectArray arg2DisplayNames) {
+Java_com_example_ledger_generated_LedgerNative_addExpense(JNIEnv *env, jobject thiz, jlong handle, jstring paidById, jstring paidByDisplayName, jlong amountCents, jint amountCurrency, jobjectArray splitAmongIds, jobjectArray splitAmongDisplayNames) {
     (void)thiz;
     zmp_person arg0_v;
-    const char *arg0Id_buf = (*env)->GetStringUTFChars(env, arg0Id, NULL);
-    arg0_v.id_ptr = (const uint8_t *)arg0Id_buf;
-    arg0_v.id_len = strlen(arg0Id_buf);
-    const char *arg0DisplayName_buf = (*env)->GetStringUTFChars(env, arg0DisplayName, NULL);
-    arg0_v.display_name_ptr = (const uint8_t *)arg0DisplayName_buf;
-    arg0_v.display_name_len = strlen(arg0DisplayName_buf);
+    const char *paidById_buf = (*env)->GetStringUTFChars(env, paidById, NULL);
+    arg0_v.id_ptr = (const uint8_t *)paidById_buf;
+    arg0_v.id_len = strlen(paidById_buf);
+    const char *paidByDisplayName_buf = (*env)->GetStringUTFChars(env, paidByDisplayName, NULL);
+    arg0_v.display_name_ptr = (const uint8_t *)paidByDisplayName_buf;
+    arg0_v.display_name_len = strlen(paidByDisplayName_buf);
     zmp_money arg1_v;
-    arg1_v.cents = arg1Cents;
-    arg1_v.currency = (zmp_currency)arg1Currency;
-    jsize arg2_n = (*env)->GetArrayLength(env, arg2Ids);
+    arg1_v.cents = amountCents;
+    arg1_v.currency = (zmp_currency)amountCurrency;
+    jsize arg2_n = (*env)->GetArrayLength(env, splitAmongIds);
     zmp_person *arg2_v = malloc(sizeof(zmp_person) * (size_t)(arg2_n > 0 ? arg2_n : 1));
     jstring *arg2_s0 = malloc(sizeof(jstring) * (size_t)(arg2_n > 0 ? arg2_n : 1));
     const char **arg2_b0 = malloc(sizeof(char *) * (size_t)(arg2_n > 0 ? arg2_n : 1));
     jstring *arg2_s1 = malloc(sizeof(jstring) * (size_t)(arg2_n > 0 ? arg2_n : 1));
     const char **arg2_b1 = malloc(sizeof(char *) * (size_t)(arg2_n > 0 ? arg2_n : 1));
     for (jsize k = 0; k < arg2_n; k++) {
-        arg2_s0[k] = (jstring)(*env)->GetObjectArrayElement(env, arg2Ids, k);
+        arg2_s0[k] = (jstring)(*env)->GetObjectArrayElement(env, splitAmongIds, k);
         arg2_b0[k] = (*env)->GetStringUTFChars(env, arg2_s0[k], NULL);
         arg2_v[k].id_ptr = (const uint8_t *)arg2_b0[k];
         arg2_v[k].id_len = strlen(arg2_b0[k]);
-        arg2_s1[k] = (jstring)(*env)->GetObjectArrayElement(env, arg2DisplayNames, k);
+        arg2_s1[k] = (jstring)(*env)->GetObjectArrayElement(env, splitAmongDisplayNames, k);
         arg2_b1[k] = (*env)->GetStringUTFChars(env, arg2_s1[k], NULL);
         arg2_v[k].display_name_ptr = (const uint8_t *)arg2_b1[k];
         arg2_v[k].display_name_len = strlen(arg2_b1[k]);
     }
     zmp_ledger_error err = zmp_ledger_add_expense((zmp_handle)handle, &arg0_v, &arg1_v, arg2_v, (size_t)arg2_n);
-    (*env)->ReleaseStringUTFChars(env, arg0Id, arg0Id_buf);
-    (*env)->ReleaseStringUTFChars(env, arg0DisplayName, arg0DisplayName_buf);
+    (*env)->ReleaseStringUTFChars(env, paidById, paidById_buf);
+    (*env)->ReleaseStringUTFChars(env, paidByDisplayName, paidByDisplayName_buf);
     for (jsize k = 0; k < arg2_n; k++) {
         (*env)->ReleaseStringUTFChars(env, arg2_s0[k], arg2_b0[k]);
         (*env)->DeleteLocalRef(env, arg2_s0[k]);
@@ -141,20 +141,20 @@ Java_com_example_ledger_generated_LedgerNative_addExpense(JNIEnv *env, jobject t
 }
 
 JNIEXPORT jint JNICALL
-Java_com_example_ledger_generated_LedgerNative_balanceOf(JNIEnv *env, jobject thiz, jlong handle, jstring arg0Id, jstring arg0DisplayName, jlongArray out) {
+Java_com_example_ledger_generated_LedgerNative_balanceOf(JNIEnv *env, jobject thiz, jlong handle, jstring personId, jstring personDisplayName, jlongArray out) {
     (void)thiz;
     zmp_person arg0_v;
-    const char *arg0Id_buf = (*env)->GetStringUTFChars(env, arg0Id, NULL);
-    arg0_v.id_ptr = (const uint8_t *)arg0Id_buf;
-    arg0_v.id_len = strlen(arg0Id_buf);
-    const char *arg0DisplayName_buf = (*env)->GetStringUTFChars(env, arg0DisplayName, NULL);
-    arg0_v.display_name_ptr = (const uint8_t *)arg0DisplayName_buf;
-    arg0_v.display_name_len = strlen(arg0DisplayName_buf);
+    const char *personId_buf = (*env)->GetStringUTFChars(env, personId, NULL);
+    arg0_v.id_ptr = (const uint8_t *)personId_buf;
+    arg0_v.id_len = strlen(personId_buf);
+    const char *personDisplayName_buf = (*env)->GetStringUTFChars(env, personDisplayName, NULL);
+    arg0_v.display_name_ptr = (const uint8_t *)personDisplayName_buf;
+    arg0_v.display_name_len = strlen(personDisplayName_buf);
     zmp_money out_v;
     memset(&out_v, 0, sizeof out_v);
     zmp_ledger_error err = zmp_ledger_balance_of((zmp_handle)handle, &arg0_v, &out_v);
-    (*env)->ReleaseStringUTFChars(env, arg0Id, arg0Id_buf);
-    (*env)->ReleaseStringUTFChars(env, arg0DisplayName, arg0DisplayName_buf);
+    (*env)->ReleaseStringUTFChars(env, personId, personId_buf);
+    (*env)->ReleaseStringUTFChars(env, personDisplayName, personDisplayName_buf);
     jlong out_leaves[2];
     out_leaves[0] = (jlong)out_v.cents;
     out_leaves[1] = (jlong)out_v.currency;

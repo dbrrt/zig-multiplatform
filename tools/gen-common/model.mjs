@@ -53,6 +53,14 @@ export async function loadManifest(path) {
   };
 }
 
+/** snake_case -> camelCase — shared because all three generators now
+ * convert manifest names (fields AND, since param-name extraction,
+ * parameters, which arrive raw snake_case: the manifest stays
+ * language-neutral and each generator owns its casing). */
+export function snakeToCamel(name) {
+  return name.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+}
+
 const PRIMITIVES = new Set([
   "void", "bool", "string",
   "i8", "i16", "i32", "i64",

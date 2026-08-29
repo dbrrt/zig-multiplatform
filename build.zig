@@ -87,6 +87,11 @@ fn buildGenabi(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.bu
         .optimize = optimize,
     });
     root.addImport("target_api", mods.api);
+    // The SAME file as target_api's root, as embeddable source: genabi
+    // scans it for parameter names (@typeInfo has none). Wired adjacent
+    // to the module import so retargeting one cannot silently leave the
+    // other stale.
+    root.addAnonymousImport("target_api_source", .{ .root_source_file = b.path("examples/ledger/core/api.zig") });
     const wire_mod = b.createModule(.{
         .root_source_file = b.path("examples/ledger/core/wire.zig"),
         .target = target,
@@ -940,4 +945,18 @@ pub fn build(b: *std.Build) void {
     });
     const abihash_tests = b.addTest(.{ .root_module = abihash_mod });
     test_step.dependOn(&b.addRunArtifact(abihash_tests).step);
+
+    // Same direct-addTest reasoning for paramnames.zig (genabi's
+    // parameter-name scanner): only genabi imports it, and genabi is an
+    // executable with no test aggregation. Its tests also embed the real
+    // api.zig so a formatting change that breaks the scanner fails here,
+    // not as a silent arg{d} regression in the manifest.
+    const paramnames_mod = b.createModule(.{
+        .root_source_file = b.path("tools/genabi/paramnames.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    paramnames_mod.addAnonymousImport("real_api_source", .{ .root_source_file = b.path("examples/ledger/core/api.zig") });
+    const paramnames_tests = b.addTest(.{ .root_module = paramnames_mod });
+    test_step.dependOn(&b.addRunArtifact(paramnames_tests).step);
 }

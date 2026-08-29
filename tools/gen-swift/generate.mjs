@@ -18,11 +18,11 @@
 //
 // The generated binding coexists with the hand-written one (the gen-ts
 // precedent: ledger.ts next to ledger.generated.ts) rather than replacing
-// it: genabi cannot reflect Zig parameter names (@typeInfo has none), so
-// generated methods take unlabeled `_ arg0:` parameters where the
-// hand-written surface has `addExpense(paidBy:amount:splitAmong:)` — and
-// hand-tuned ergonomics like Receipt.settledAt as a Date stay hand-only.
-// Replacement needs genabi to grow param-name extraction first.
+// it. Parameter LABELS are no longer the gap — genabi source-scans the
+// api module for real names, so this emits addExpense(paidBy:amount:
+// splitAmong:) — the residual is hand-tuned ergonomics the manifest
+// cannot express: Receipt.settledAt as a Date, and argument labels
+// re-worded away from the parameter name (`balance(of: person)`).
 //
 // Everything with a `wire` block in the manifest (offsets, enum values,
 // list element sizes) is data-driven. What rests on genabi's C-emission
@@ -64,6 +64,31 @@ function pascalToCamel(name) {
 }
 function snakeToCamel(name) {
   return name.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+}
+
+// Manifest param names are raw snake_case Zig identifiers (source-scanned
+// by genabi — the extraction gen-swift's old header said labeled params
+// were blocked on). Camelize, then defuse Swift keywords with backticks
+// and generator-emitted locals with a trailing underscore (a backticked
+// name can't safely grow the `_ptr`/`_len` scope-variable suffixes, so
+// locals-collisions rename instead of escape).
+const SWIFT_KEYWORDS = new Set([
+  "default", "in", "for", "repeat", "where", "as", "is", "init", "self",
+  "class", "enum", "func", "var", "let", "return", "switch", "case",
+  "break", "continue", "defer", "guard", "if", "else", "while", "do",
+  "try", "catch", "throw", "throws", "static", "struct", "protocol",
+  "extension", "import", "operator", "nil", "true", "false",
+]);
+const SWIFT_LOCALS = new Set(["handle", "out", "code", "box", "completion", "continuation"]);
+// The bare (unescaped) camel name — the stem `_ptr`/`_len` locals derive from.
+function swiftParamStem(p) {
+  const camel = snakeToCamel(p.name);
+  return SWIFT_LOCALS.has(camel) ? `${camel}_` : camel;
+}
+// The surface spelling: the stem, backticked when it collides with a keyword.
+function swiftParamName(p) {
+  const stem = swiftParamStem(p);
+  return SWIFT_KEYWORDS.has(stem) ? `\`${stem}\`` : stem;
 }
 function toSnake(camelOrPascal) {
   return camelOrPascal.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
@@ -500,7 +525,10 @@ export async function generate(manifestPath, outDir) {
     const scopes = [];
     let ind = indent;
     call.params.forEach((p, i) => {
-      const argName = `arg${i}`;
+      // Scope locals (`_ptr`/`_len`) derive from the unescaped stem so
+      // they stay valid identifiers even when the surface name needed a
+      // keyword backtick.
+      const argName = swiftParamStem(p);
       if (p.is_list) {
         const recBare = m.bareName(p.type_ref);
         scopes.push(`${ind}withZmp${recBare}Array(${argName}) { ${argName}_ptr, ${argName}_len in`);
@@ -548,7 +576,7 @@ export async function generate(manifestPath, outDir) {
 
   if (obj.constructor) {
     const c = obj.constructor;
-    const params = c.params.map((p, i) => `_ arg${i}: ${swiftParamType(m, p)}`).join(", ");
+    const params = c.params.map((p) => `${swiftParamName(p)}: ${swiftParamType(m, p)}`).join(", ");
     push(`  /// The C init returns the object's main error enum (${errC}) even`);
     push(`  /// though the Zig constructor's own error set is narrower — checked`);
     push(`  /// against ${errBare} accordingly.`);
@@ -591,7 +619,7 @@ export async function generate(manifestPath, outDir) {
 
     const returnsRecord = method.return_type !== "void" && !isPrimitive(method.return_type);
     const retBare = returnsRecord ? m.bareName(method.return_type) : null;
-    const paramList = method.params.map((p, i) => `_ arg${i}: ${swiftParamType(m, p)}`).join(", ");
+    const paramList = method.params.map((p) => `${swiftParamName(p)}: ${swiftParamType(m, p)}`).join(", ");
 
     if (method.is_async) {
       // Callback form first: the raw 1:1 mapping of the C export, with a
@@ -604,7 +632,7 @@ export async function generate(manifestPath, outDir) {
       push(`    let box = CompletionBox<${retBare}>(completion)`);
       // Async C exports take (handle, params..., on_done, ctx) and return
       // void; today's only async method has no params beyond the handle.
-      const preArgs = method.params.map((_, i) => `arg${i}`);
+      const preArgs = method.params.map((pp) => swiftParamStem(pp));
       if (method.params.some((p) => !isPrimitive(p.type_ref) || p.type_ref === "string" || p.is_list)) {
         throw new Error(`async method ${method.name}: non-primitive params not yet supported by gen-swift (nothing in the manifest exercises this)`);
       }
@@ -623,7 +651,7 @@ export async function generate(manifestPath, outDir) {
       push(`  public func ${swiftName}(${paramList}) async throws -> ${retBare} {`);
       push(`    ${objBare}Runtime.warnIfNotPumping()`);
       const passthrough = method.params.length
-        ? `${swiftName}(${method.params.map((_, i) => `arg${i}`).join(", ")}) { continuation.resume(with: $0) }`
+        ? `${swiftName}(${method.params.map((pp) => `${swiftParamName(pp)}: ${swiftParamStem(pp)}`).join(", ")}) { continuation.resume(with: $0) }`
         : `${swiftName} { continuation.resume(with: $0) }`;
       push(`    return try await withCheckedThrowingContinuation { continuation in`);
       push(`      ${passthrough}`);

@@ -51,6 +51,24 @@ function jniCType(kotlinType) {
 }
 
 function snakeToCamel(name) { return name.replace(/_([a-z])/g, (_, c) => c.toUpperCase()); }
+
+// Manifest param names are raw snake_case Zig identifiers (source-scanned
+// by genabi). Camelize for the Kotlin surface; Kotlin hard keywords and
+// this generator's own locals rename with a trailing underscore rather
+// than backtick-escape — the same stem also seeds the flattened native
+// leaf names (`paidById`) and the JNI C parameter names, and neither
+// C identifiers nor `${stem}${Leaf}` suffixing survive backticks.
+const KOTLIN_HAZARDS = new Set([
+  "object", "fun", "in", "val", "var", "when", "is", "as", "class",
+  "return", "this", "if", "else", "for", "while", "do", "try", "throw",
+  "null", "true", "false", "package", "import", "interface", "typeof",
+  // generator locals + C keywords the shared name reaches
+  "handle", "out", "outErr", "listener", "cont", "err", "register", "int", "long",
+]);
+function ktParamName(name) {
+  const camel = snakeToCamel(name);
+  return KOTLIN_HAZARDS.has(camel) ? `${camel}_` : camel;
+}
 function snakeToPascal(name) {
   const c = snakeToCamel(name);
   return c.charAt(0).toUpperCase() + c.slice(1);
@@ -266,7 +284,7 @@ export async function generate(manifestPath, outDir) {
     const nativeArgs = [];
     const nativeParams = []; // {name, kotlinType, list?, leaf?}
     call.params.forEach((p, i) => {
-      const argName = `arg${i}`;
+      const argName = ktParamName(p.name);
       if (p.is_list) {
         const rec = recordOf(p.type_ref);
         kotlinParams.push(`${argName}: List<${m.bareName(p.type_ref)}>`);

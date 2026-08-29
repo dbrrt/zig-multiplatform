@@ -72,25 +72,25 @@ class Ledger private constructor(private val handle: Long) {
       if (explicit != null) System.load(java.io.File(explicit).absolutePath)
       else System.loadLibrary("ledger_core")
     }
-    fun create(arg0: String): Ledger {
+    fun create(groupName: String): Ledger {
       val outErr = IntArray(1)
-      val handle = LedgerNative.init(arg0, outErr)
+      val handle = LedgerNative.init(groupName, outErr)
       LedgerError.from(outErr[0])?.let { throw it }
       return Ledger(handle)
     }
   }
 
-  fun addPerson(arg0: Person) {
-    LedgerError.from(LedgerNative.addPerson(handle, arg0.id, arg0.displayName))?.let { throw it }
+  fun addPerson(person: Person) {
+    LedgerError.from(LedgerNative.addPerson(handle, person.id, person.displayName))?.let { throw it }
   }
 
-  fun addExpense(arg0: Person, arg1: Money, arg2: List<Person>) {
-    LedgerError.from(LedgerNative.addExpense(handle, arg0.id, arg0.displayName, arg1.cents, arg1.currency.ordinal, arg2.map { it.id }.toTypedArray(), arg2.map { it.displayName }.toTypedArray()))?.let { throw it }
+  fun addExpense(paidBy: Person, amount: Money, splitAmong: List<Person>) {
+    LedgerError.from(LedgerNative.addExpense(handle, paidBy.id, paidBy.displayName, amount.cents, amount.currency.ordinal, splitAmong.map { it.id }.toTypedArray(), splitAmong.map { it.displayName }.toTypedArray()))?.let { throw it }
   }
 
-  fun balanceOf(arg0: Person): Money {
+  fun balanceOf(person: Person): Money {
     val out = LongArray(2)
-    LedgerError.from(LedgerNative.balanceOf(handle, arg0.id, arg0.displayName, out))?.let { throw it }
+    LedgerError.from(LedgerNative.balanceOf(handle, person.id, person.displayName, out))?.let { throw it }
     return Money(out[0], Currency.entries[out[1].toInt()])
   }
 
@@ -136,11 +136,11 @@ object LedgerRuntime {
  * `external object` is not valid Kotlin.)
  */
 internal object LedgerNative {
-  external fun init(arg0: String, outErr: IntArray): Long
+  external fun init(groupName: String, outErr: IntArray): Long
   external fun release(handle: Long)
-  external fun addPerson(handle: Long, arg0Id: String, arg0DisplayName: String): Int
-  external fun addExpense(handle: Long, arg0Id: String, arg0DisplayName: String, arg1Cents: Long, arg1Currency: Int, arg2Ids: Array<String>, arg2DisplayNames: Array<String>): Int
-  external fun balanceOf(handle: Long, arg0Id: String, arg0DisplayName: String, out: LongArray): Int
+  external fun addPerson(handle: Long, personId: String, personDisplayName: String): Int
+  external fun addExpense(handle: Long, paidById: String, paidByDisplayName: String, amountCents: Long, amountCurrency: Int, splitAmongIds: Array<String>, splitAmongDisplayNames: Array<String>): Int
+  external fun balanceOf(handle: Long, personId: String, personDisplayName: String, out: LongArray): Int
   external fun settle(handle: Long, onDone: (Int, String?, Long, Long, Int) -> Unit)
   external fun setListener(handle: Long, listener: (Int, String?, String?, Long, Int, String?, Long, Long, Int) -> Unit)
   external fun runEventLoop()

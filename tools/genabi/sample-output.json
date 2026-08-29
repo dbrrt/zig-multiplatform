@@ -336,7 +336,7 @@
           "name": "addPerson",
           "params": [
             {
-              "name": "arg1",
+              "name": "person",
               "type_ref": "api.Person",
               "is_list": false
             }
@@ -351,17 +351,17 @@
           "name": "addExpense",
           "params": [
             {
-              "name": "arg1",
+              "name": "paid_by",
               "type_ref": "api.Person",
               "is_list": false
             },
             {
-              "name": "arg2",
+              "name": "amount",
               "type_ref": "api.Money",
               "is_list": false
             },
             {
-              "name": "arg3",
+              "name": "split_among",
               "type_ref": "api.Person",
               "is_list": true
             }
@@ -376,7 +376,7 @@
           "name": "balanceOf",
           "params": [
             {
-              "name": "arg1",
+              "name": "person",
               "type_ref": "api.Person",
               "is_list": false
             }
@@ -410,7 +410,7 @@
         "name": "init",
         "params": [
           {
-            "name": "arg1",
+            "name": "group_name",
             "type_ref": "string",
             "is_list": false
           }

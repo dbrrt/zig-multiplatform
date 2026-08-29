@@ -124,7 +124,7 @@ const legend = [
             <tr>
               <td>Swift</td>
               <td><StatusPill status="real" /></td>
-              <td>Types and marshaling bodies both generated; the generated binding is compiled and run against the native core by <code>zig build swift-generated-test</code> — the same assertion sequence the hand-written binding passes. (Generated methods take unlabeled parameters: genabi cannot yet reflect Zig parameter names.)</td>
+              <td>Types and marshaling bodies both generated; the generated binding is compiled and run against the native core by <code>zig build swift-generated-test</code> — the same assertion sequence the hand-written binding passes. Parameter labels are real — genabi source-scans api.zig for names @typeInfo cannot provide.</td>
             </tr>
             <tr>
               <td>Kotlin</td>

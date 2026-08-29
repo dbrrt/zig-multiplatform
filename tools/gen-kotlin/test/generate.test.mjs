@@ -60,8 +60,12 @@ test("Kotlin structural spot checks: primitives-only surface, flattening, async 
   assert.ok(kt.includes("internal object LedgerNative {"), "the native surface object");
   assert.ok(!kt.includes("private external object"), "the invalid `private external object` construct must not come back");
   // primitives-only: error codes cross as Int, never as constructed objects
-  assert.ok(/external fun addPerson\(handle: Long, .*: String, .*: String\): Int/.test(kt),
-    "throwing methods return an Int error code");
+  assert.ok(/external fun addPerson\(handle: Long, personId: String, personDisplayName: String\): Int/.test(kt),
+    "throwing methods return an Int error code, with REAL flattened names (genabi param extraction)");
+  // real parameter names on the class surface, not arg0/arg1
+  assert.ok(kt.includes("fun addExpense(paidBy: Person, amount: Money, splitAmong: List<Person>)"),
+    "class methods carry source-scanned parameter names");
+  assert.ok(kt.includes("splitAmongIds"), "flattened list leaves derive from the real name");
   assert.ok(!/external fun \w+\([^)]*\): LedgerError\?/.test(kt), "no external constructs a LedgerError");
   // record returns via a LongArray out param
   assert.ok(/external fun balanceOf\(.*out: LongArray\): Int/.test(kt), "record returns via LongArray");

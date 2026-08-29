@@ -1,8 +1,8 @@
 // The GENERATED Swift binding, exercised for real — the same assertion
 // sequence Verify.swift runs against the hand-written binding, adapted to
-// the generated surface (unlabeled `_ arg0:` parameters — genabi cannot
-// reflect Zig parameter names — and `settledAtUnixMs: Int64` where the
-// hand-tuned surface has a `Date`). Compiled together with
+// the generated surface (labeled parameters from genabi's source-scanned
+// names — `addExpense(paidBy:amount:splitAmong:)` — and
+// `settledAtUnixMs: Int64` where the hand-tuned surface has a `Date`). Compiled together with
 // Sources/Ledger/Generated/*.swift against the same native
 // libledger_core.a by `zig build swift-generated-test`.
 //
@@ -45,10 +45,10 @@ struct VerifyGenerated {
         // ---- the conformance sequence, through the GENERATED binding ----
         let ledger: Ledger
         do {
-            ledger = try Ledger("trip")
-            check(true, "Ledger(_:) succeeds")
+            ledger = try Ledger(groupName: "trip")
+            check(true, "Ledger(groupName:) succeeds")
         } catch {
-            check(false, "Ledger(_:) succeeds (threw \(error))")
+            check(false, "Ledger(groupName:) succeeds (threw \(error))")
             exit(1)
         }
 
@@ -58,13 +58,13 @@ struct VerifyGenerated {
         let aliceId = String("alice".reversed().reversed())
         let alice = Person(id: aliceId, displayName: String("Alice".map { $0 }))
         do {
-            try ledger.addPerson(alice)
+            try ledger.addPerson(person: alice)
             check(true, "addPerson succeeds")
         } catch {
             check(false, "addPerson succeeds (threw \(error))")
         }
         do {
-            _ = try ledger.balanceOf(Person(id: "alice", displayName: "Alice"))
+            _ = try ledger.balanceOf(person: Person(id: "alice", displayName: "Alice"))
             check(true, "the core copied the person's strings (findable via a different String instance)")
         } catch {
             check(false, "the core copied the person's strings (threw \(error))")
@@ -79,7 +79,7 @@ struct VerifyGenerated {
         }
 
         do {
-            try ledger.addExpense(alice, Money(cents: 100, currency: .usd), [alice])
+            try ledger.addExpense(paidBy: alice, amount: Money(cents: 100, currency: .usd), splitAmong: [alice])
             check(true, "addExpense succeeds")
         } catch {
             check(false, "addExpense succeeds (threw \(error))")
@@ -95,29 +95,29 @@ struct VerifyGenerated {
         }
 
         do {
-            let balance = try ledger.balanceOf(alice)
+            let balance = try ledger.balanceOf(person: alice)
             check(balance.cents == 0, "alice paid 100 and owes a 100/1 share: net balance is 0")
         } catch {
             check(false, "balanceOf succeeds (threw \(error))")
         }
 
         expectThrows(.unknownPerson, "balanceOf for an unknown person throws unknownPerson") {
-            _ = try ledger.balanceOf(Person(id: "ghost", displayName: "?"))
+            _ = try ledger.balanceOf(person: Person(id: "ghost", displayName: "?"))
         }
 
         expectThrows(.currencyMismatch, "a EUR expense on a USD ledger throws currencyMismatch") {
-            try ledger.addExpense(alice, Money(cents: 100, currency: .eur), [alice])
+            try ledger.addExpense(paidBy: alice, amount: Money(cents: 100, currency: .eur), splitAmong: [alice])
         }
 
         // ---- multi-person split: the generated withZmpPersonArray ------
         do {
-            let split = try Ledger("split")
+            let split = try Ledger(groupName: "split")
             let bob = Person(id: "bob", displayName: "Bob")
-            try split.addPerson(alice)
-            try split.addPerson(bob)
-            try split.addExpense(alice, Money(cents: 100, currency: .usd), [alice, bob])
-            let a = try split.balanceOf(alice)
-            let b = try split.balanceOf(bob)
+            try split.addPerson(person: alice)
+            try split.addPerson(person: bob)
+            try split.addExpense(paidBy: alice, amount: Money(cents: 100, currency: .usd), splitAmong: [alice, bob])
+            let a = try split.balanceOf(person: alice)
+            let b = try split.balanceOf(person: bob)
             check(a.cents == 50 && b.cents == -50,
                   "alice pays 100 split two ways: alice=+50 bob=-50 (got \(a.cents)/\(b.cents))")
         } catch {
@@ -126,8 +126,8 @@ struct VerifyGenerated {
 
         // ---- empty strings: the nil-baseAddress path --------------------
         do {
-            let blank = try Ledger("")
-            try blank.addPerson(Person(id: "", displayName: ""))
+            let blank = try Ledger(groupName: "")
+            try blank.addPerson(person: Person(id: "", displayName: ""))
             check(true, "empty group name and empty person id survive the empty-string pointer path")
         } catch {
             check(false, "empty strings (threw \(error))")
@@ -135,7 +135,7 @@ struct VerifyGenerated {
 
         // ---- settle: the async boundary, observed rather than raced ----
         do {
-            let s = try Ledger("settle")
+            let s = try Ledger(groupName: "settle")
             var settleEvents = 0
             s.onSync { _ in settleEvents += 1 }
 
@@ -171,7 +171,7 @@ struct VerifyGenerated {
 
         // ---- the settled tagged-union arm, decoded ----------------------
         do {
-            let s = try Ledger("settle-event")
+            let s = try Ledger(groupName: "settle-event")
             var settledEvent: SyncEvent?
             s.onSync { settledEvent = $0 }
             s.settle { _ in }
@@ -200,7 +200,7 @@ struct VerifyGenerated {
         defer { LedgerRuntime.shared.stop() }
 
         do {
-            let s = try Ledger("async")
+            let s = try Ledger(groupName: "async")
             let receipt: Receipt? = await withTaskGroup(of: Receipt?.self) { group in
                 group.addTask { try? await s.settle() }
                 group.addTask {
