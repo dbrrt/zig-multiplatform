@@ -20,7 +20,7 @@ const phases = [
     n: '03',
     title: 'Async runtime',
     status: 'partial',
-    body: 'Reactor (epoll, Linux/Android), ReactorPump (bridges it into EventLoop via a background thread that posts, never calls directly), a real close protocol for teardown (on_cancel + a named PumpClosed error — no leaked registrations, no use-after-free races), and a fully non-blocking http.getAsync (EINPROGRESS/SO_ERROR connect dance included) — all real, tested, adversarially reviewed. Open: a kqueue (Apple) / IOCP (Windows) reactor to bring the other platform families up to the same bar.',
+    body: 'Reactor (epoll on Linux/Android, kqueue on Apple — matrix-proven to cross-compile for macOS/iOS from this host, not run-verified — no Mac here), ReactorPump (bridges it into EventLoop via a background thread that posts, never calls directly), a real close protocol for teardown (on_cancel + a named PumpClosed error — no leaked registrations, no use-after-free races), and a fully non-blocking http.getAsync (EINPROGRESS/SO_ERROR connect dance included) — all real, tested/matrix-proven, adversarially reviewed. Open: a completion-based IOCP reactor for Windows.',
   },
   {
     n: '04',

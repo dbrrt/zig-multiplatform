@@ -23,7 +23,7 @@ const capabilities = [
   { name: 'Sleep', row: ['real', 'real', 'real', 'real', 'gap', 'real'] },
   { name: 'CSPRNG', row: ['real', 'real', 'real', 'real', 'real', 'real'] },
   { name: 'TCP / UDP sockets', row: ['real', 'real', 'real', 'gap', 'gap', 'gap'] },
-  { name: 'Reactor (readiness polling)', row: ['real', 'real', 'gap', 'gap', 'gap', 'gap'] },
+  { name: 'Reactor (readiness polling)', row: ['real', 'real', 'partial', 'gap', 'gap', 'gap'] },
 ];
 
 const legend = [
@@ -98,9 +98,12 @@ const legend = [
         ))}
       </ul>
       <p class="matrix__note">
-        Apple/Windows/wasm sockets and a kqueue/IOCP reactor are the honest gap — the
-        <code>Reactor</code> / <code>ReactorPump</code> / <code>getAsync</code> async stack today
-        only runs where epoll is real: Linux and Android.
+        Apple's kqueue reactor is real code (<code>shared.apple_kqueue</code>, mirroring the
+        epoll contract exactly) but only <em>partial</em> here: it cross-compiles for every Apple
+        target and a program that calls it type-checks, but nothing in this sandbox can run it on
+        a Mac. Windows/wasm sockets and an IOCP reactor remain the honest gap — the
+        <code>Reactor</code> / <code>ReactorPump</code> / <code>getAsync</code> async stack is
+        run-verified only on Linux and Android.
       </p>
     </div>
   </section>

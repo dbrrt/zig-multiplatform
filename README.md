@@ -593,11 +593,10 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   swapping the `EPOLLIN`/`EPOLLOUT` interest flag made both new tests
   fail for real (a write-interest registration falsely reporting a
   freshly-connected, always-writable socket as "ready" under a
-  read-interest test), before the swap was reverted. Apple's kqueue and
-  a real Windows async backend (IOCP — completion-based, not
-  readiness-based, so not a drop-in implementation of this same
-  contract) are real, plannable next steps, deliberately not attempted
-  in this same pass — see the roadmap.
+  read-interest test), before the swap was reverted. Apple's kqueue
+  backend followed later (see the roadmap bullet below); a real Windows
+  async backend (IOCP — completion-based, not readiness-based, so not a
+  drop-in implementation of this same contract) remains open.
 * **`zmp.platform.tcpSetNonBlocking`, `Reactor`'s other necessary
   half** — a reactor alone doesn't fully deliver "never block a thread
   on I/O": pairing a still-*blocking* socket with `reactorWait` still
@@ -1192,10 +1191,23 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   NDK/Apple-SDK libc headers zig doesn't bundle, windows can't be
   run-verified here, wasm has no VFS — all NotImplementedOnThisPlatform;
   blob/f64 columns and a typed row-mapper are stated v0 gaps.
-* A real kqueue backend for Apple; a real (completion-based, not
-  readiness-based) async backend for Windows via IOCP.
-  (`getAsync`'s former connect/send blocking gap is closed — see the
-  fully-non-blocking bullet above.)
+* ~~A real kqueue backend for Apple~~ — done: `runtime/platform/
+  shared.zig`'s `apple_kqueue` implements the same `Reactor` contract
+  the Linux/Android epoll backend does, hand-declared against Darwin's
+  plain `kqueue`/`kevent` (Zig's own C bindings expose only `kevent64`)
+  — including the one real shape difference from epoll, that kqueue
+  reports readable/writable as separate per-filter records even for the
+  same fd, coalesced in `reactorWait` so callers see the same
+  one-record-per-fd contract everywhere. Matrix-proven to cross-compile
+  for every Apple target (macOS, iOS, iOS-sim) from this host, and — one
+  step further than a bare compile — a throwaway program that actually
+  CALLS every reactor function type-checks and emits real `_kqueue`/
+  `_kevent` references. NOT run-verified: there is no Mac in this
+  sandbox, the same honesty gap `zmp.db`'s android/ios split states for
+  a different capability. `caps.has_reactor` is now `true` for Apple.
+  A real (completion-based, not readiness-based) async backend for
+  Windows via IOCP remains open. (`getAsync`'s former connect/send
+  blocking gap is closed — see the fully-non-blocking bullet above.)
 * `runtime/reactor_pump.zig`'s teardown gaps are all closed now (the
   `on_cancel` callback and the `closed`/`PumpClosed` protocol — see
   above); what remains there is a lifetime rule, not a race: the
@@ -1229,7 +1241,7 @@ runtime/
     platform.zig         the dispatcher + the Capabilities contract ("expect"): clock,
                          shared-lib naming, readFileAlloc/writeFileAll/deleteFile, randomBytes,
                          tcpConnect/tcpSend/tcpRecv/tcpClose, tcpSetNonBlocking, and now reactorCreate/Add/Remove/Wait/Close
-    apple.zig            macOS/iOS/tvOS/watchOS/visionOS: libSystem clock + file I/O + getentropy randomBytes + libc sockets, .dylib; no reactor yet (kqueue is a real next step)
+    apple.zig            macOS/iOS/tvOS/watchOS/visionOS: libSystem clock + file I/O + getentropy randomBytes + libc sockets, .dylib; kqueue reactor (matrix-proven cross-compile, not run-verified — no Mac in this sandbox)
     android.zig          bionic world: raw syscall clock + file I/O + getrandom randomBytes + raw syscall sockets + epoll reactor, JNI capability
     linux.zig            desktop/server posix baseline: raw syscall clock + file I/O + getrandom randomBytes + raw syscall sockets + epoll reactor
     windows.zig          ntdll clock; kernel32 Sleep; advapi32 RtlGenRandom randomBytes; file I/O + sockets + reactor honestly NotImplementedOnThisPlatform (unverifiable here; IOCP would need its own completion-based design anyway)

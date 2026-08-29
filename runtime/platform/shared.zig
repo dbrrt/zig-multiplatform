@@ -715,3 +715,171 @@ pub const libc_fs = struct {
         }
     }
 };
+
+/// The kqueue-backed `Reactor` for the Apple platform family (§7's
+/// "epoll/kqueue/GCD event loop" — kqueue is the BSD-family analogue of
+/// Linux's epoll: apple.zig's own doc comment names this as the real,
+/// plannable next step deliberately deferred out of the epoll pass).
+///
+/// Not `std.c`: Zig's Darwin C bindings expose only `kevent64` (see
+/// `std/c/darwin.zig`), not the plain `kqueue`/`kevent`/`EVFILT_*`
+/// surface this uses — hand-declared here, matching the rest of this
+/// codebase's house style of hand-declared externs over a header
+/// translation (compoze_abi.h, the JNI glue, zmp.db's sqlite3_*). The
+/// struct layout and constants are transcribed from Darwin's
+/// <sys/event.h>, stable across macOS/iOS/tvOS/watchOS/visionOS.
+///
+/// The one real shape difference from epoll this comment exists to
+/// flag: kqueue reports readable/writable as SEPARATE kevent records
+/// (one per filter) even for the same fd, where epoll's single
+/// `epoll_event.events` is already a combined bitmask. `reactorWait`
+/// below coalesces same-fd records into one `ReadyEvent` so callers see
+/// the same one-record-per-fd contract on every platform.
+pub const apple_kqueue = struct {
+    extern "c" fn kqueue() c_int;
+    extern "c" fn kevent(kq: c_int, changelist: [*]const KEvent, nchanges: c_int, eventlist: [*]KEvent, nevents: c_int, timeout: ?*const std.c.timespec) c_int;
+    // Redeclaring the same C symbol `libc_fs.close` already declares is
+    // harmless (externs aren't namespaced at link time) — a private
+    // decl in a sibling struct isn't reachable from here.
+    extern "c" fn close(fd: c_int) c_int;
+
+    /// Darwin's `struct kevent` (the 32-bit-`ident`-free, non-`kevent64`
+    /// form): ident/filter/flags/fflags/data/udata, 32 bytes on every
+    /// 64-bit Apple target. `udata` is unused here (ctx routing happens
+    /// by `fd`, exactly like the epoll backend).
+    const KEvent = extern struct {
+        ident: usize,
+        filter: i16,
+        flags: u16,
+        fflags: u32,
+        data: isize,
+        udata: ?*anyopaque = null,
+    };
+
+    const EVFILT_READ: i16 = -1;
+    const EVFILT_WRITE: i16 = -2;
+    const EV_ADD: u16 = 0x0001;
+    const EV_DELETE: u16 = 0x0002;
+    const EV_ENABLE: u16 = 0x0004;
+    const EV_ERROR: u16 = 0x4000;
+
+    /// The kqueue fd itself, as a raw i32 — `kqueue()`'s own return
+    /// value, closed like any other fd.
+    pub const Reactor = i32;
+
+    pub fn reactorCreate() !Reactor {
+        const fd = kqueue();
+        if (fd < 0) return error.CreateFailed;
+        return fd;
+    }
+
+    fn change(fd: i32, filter: i16, flags: u16) KEvent {
+        return .{ .ident = @intCast(fd), .filter = filter, .flags = flags, .fflags = 0, .data = 0 };
+    }
+
+    pub fn reactorAdd(r: Reactor, fd: i32, interest: @import("platform.zig").ReactorInterest) !void {
+        var changes: [2]KEvent = undefined;
+        var n: usize = 0;
+        if (interest.readable) {
+            changes[n] = change(fd, EVFILT_READ, EV_ADD | EV_ENABLE);
+            n += 1;
+        }
+        if (interest.writable) {
+            changes[n] = change(fd, EVFILT_WRITE, EV_ADD | EV_ENABLE);
+            n += 1;
+        }
+        if (n == 0) return; // caller bug per ReactorInterest's own doc — nothing to register
+        // An eventlist with room for every change is what makes a
+        // per-filter registration failure surface as EV_ERROR in THAT
+        // slot instead of aborting the whole call and losing which of
+        // up to two changes actually failed.
+        var results: [2]KEvent = undefined;
+        var zero_timeout = std.c.timespec{ .sec = 0, .nsec = 0 };
+        const rc = kevent(r, &changes, @intCast(n), &results, @intCast(n), &zero_timeout);
+        if (rc < 0) return error.RegisterFailed;
+        for (results[0..n]) |res| {
+            if ((res.flags & EV_ERROR) != 0 and res.data != 0) return error.RegisterFailed;
+        }
+    }
+
+    pub fn reactorRemove(r: Reactor, fd: i32) !void {
+        // `reactorRemove` (like epoll_ctl's CTL_DEL) takes no interest —
+        // the caller may have registered read, write, or both. Delete
+        // both filters unconditionally; ENOENT on whichever was never
+        // added surfaces as EV_ERROR in that slot, which is expected and
+        // ignored (mirrors epoll's atomic single-call full removal).
+        var changes = [2]KEvent{
+            change(fd, EVFILT_READ, EV_DELETE),
+            change(fd, EVFILT_WRITE, EV_DELETE),
+        };
+        var results: [2]KEvent = undefined;
+        var zero_timeout = std.c.timespec{ .sec = 0, .nsec = 0 };
+        const rc = kevent(r, &changes, 2, &results, 2, &zero_timeout);
+        if (rc < 0) return error.RegisterFailed;
+    }
+
+    /// Same 64-per-call batching limit as the epoll backend, for the
+    /// same reason (a fixed stack buffer, not `out.len`, sizes the real
+    /// `kevent` call — see `linux_syscall_fs.reactorWait`'s comment).
+    pub fn reactorWait(r: Reactor, out: []@import("platform.zig").ReadyEvent, timeout_ms: i32) !usize {
+        if (out.len == 0) return 0;
+        var raw: [64]KEvent = undefined;
+        const max = @min(out.len, raw.len);
+
+        // kevent's own timeout convention: NULL blocks indefinitely,
+        // a zeroed timespec polls without blocking, anything else waits
+        // up to that duration — deliberately mapped 1:1 from
+        // `reactorWait`'s own `-1`/`0`/`>0` contract rather than
+        // reinventing it.
+        var ts: std.c.timespec = undefined;
+        var timeout_ptr: ?*const std.c.timespec = null;
+        if (timeout_ms >= 0) {
+            ts = .{ .sec = @intCast(@divTrunc(timeout_ms, 1000)), .nsec = @intCast(@mod(timeout_ms, 1000) * 1_000_000) };
+            timeout_ptr = &ts;
+        }
+
+        const n_raw: c_int = while (true) {
+            const rc = kevent(r, &[0]KEvent{}, 0, &raw, @intCast(max), timeout_ptr);
+            if (rc < 0) {
+                // EINTR — a signal delivered while blocked in the
+                // kernel — is exactly as transient and retry-worthy here
+                // as it is for the epoll backend's own `WaitFailed`
+                // guard; every other negative return is a real failure.
+                if (std.c.errno(rc) == .INTR) continue;
+                return error.WaitFailed;
+            }
+            break rc;
+        };
+
+        // Coalesce same-fd records (see this struct's module doc for
+        // why kqueue needs this and epoll doesn't): a linear scan is
+        // fine at this batch size (<=64), the same reasoning
+        // `reactorWait`'s own doc gives for not chasing a larger one.
+        var n_out: usize = 0;
+        for (raw[0..@intCast(n_raw)]) |ev| {
+            const fd: i32 = @intCast(ev.ident);
+            const readable = ev.filter == EVFILT_READ;
+            const writable = ev.filter == EVFILT_WRITE;
+            const err_or_hup = (ev.flags & 0x8000) != 0; // EV_EOF
+            var found = false;
+            for (out[0..n_out]) |*existing| {
+                if (existing.fd == fd) {
+                    existing.readable = existing.readable or readable;
+                    existing.writable = existing.writable or writable;
+                    existing.err_or_hup = existing.err_or_hup or err_or_hup;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found and n_out < out.len) {
+                out[n_out] = .{ .fd = fd, .readable = readable, .writable = writable, .err_or_hup = err_or_hup };
+                n_out += 1;
+            }
+        }
+        return n_out;
+    }
+
+    pub fn reactorClose(r: Reactor) void {
+        _ = close(r);
+    }
+};

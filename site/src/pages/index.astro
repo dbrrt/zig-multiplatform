@@ -30,7 +30,7 @@ const features = [
   { title: 'ABI hash', body: 'A structural fingerprint computed the same way twice — in genabi and in the compiled library. Stale binding is a named error, not a wrong field offset.' },
   { title: 'Handle table', body: 'Generation-checked, refcounted. Resolve ~0.8 ns; 8-thread contended lock ~320 ns/op. Measured, not projected.' },
   { title: 'EventLoop', body: 'Posted tasks, never direct calls. One queue-drain point for reactor-driven completion and every other task alike.' },
-  { title: 'Reactor', body: 'epoll on Linux/Android, bridged via ReactorPump on a background thread that posts. kqueue / IOCP named, unstarted.' },
+  { title: 'Reactor', body: 'epoll on Linux/Android, kqueue on Apple (cross-compile-proven, not run-verified), bridged via ReactorPump on a background thread that posts. IOCP named, unstarted.' },
   { title: 'HTTP', body: 'get() blocking by design; getAsync fully non-blocking — the EINPROGRESS / SO_ERROR connect dance. Plaintext only today; TLS is the gap.' },
   { title: 'Crypto', body: 'CSPRNG, SHA-256, HMAC. Own implementation, no external deps, tested against known vectors.' },
   { title: 'bindings --check', body: 'Regenerate into a temp dir and diff against committed output. Catches drift before review, not after.' },
@@ -44,7 +44,7 @@ const features = [
 const phases = [
   { n: '01', title: 'CI + ABI hash', status: 'real' as const, body: 'zmp ci runs the full fail-fast sweep; zmp_abi_hash() gives every binding a checkable staleness guard.' },
   { n: '02', title: 'Distribution', status: 'real' as const, body: 'build.zig.zon makes ZMP a fetchable Zig package; zmp init vendors or depends on it.' },
-  { n: '03', title: 'Async runtime', status: 'partial' as const, body: 'Reactor + ReactorPump + close protocol + http.getAsync — real on epoll. kqueue / IOCP open.' },
+  { n: '03', title: 'Async runtime', status: 'partial' as const, body: 'Reactor + ReactorPump + close protocol + http.getAsync — real on epoll; kqueue matrix-proven on Apple. IOCP open.' },
   { n: '04', title: 'zmp.db / TLS', status: 'gap' as const, body: 'Neither exists yet. TLS blocks a real HTTPS getAsync; zmp.db is unscoped beyond the name.' },
   { n: '05', title: 'Device toolchains', status: 'gap' as const, body: 'XCFramework for iOS and AAR for Android — the packaging step, not the cross-compile.' },
   { n: '06', title: 'Stability & benchmarks', status: 'partial' as const, body: 'zmp bench is real now; the 1.0 semver commitment per VERSIONING.md remains unmade.' },

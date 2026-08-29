@@ -23,14 +23,15 @@ pub const caps = @import("platform.zig").Capabilities{
     .has_native_wall_clock = true,
     .has_file_io = true,
     .has_raw_sockets = true,
-    // A real kqueue-backed reactor is a genuine, plannable next step for
-    // Apple (kqueue is the BSD-family analogue of epoll) — deliberately
-    // not implemented in the same pass as the Linux/Android epoll one,
-    // since its API shape (a single `kevent` call for both registration
-    // AND waiting, not epoll's separate `epoll_ctl`/`epoll_wait`) is
-    // different enough to deserve its own dedicated verification rather
-    // than being rushed in alongside it.
-    .has_reactor = false,
+    // A real kqueue-backed reactor (shared.apple_kqueue) — the BSD-family
+    // analogue of the Linux/Android epoll one, its own dedicated
+    // implementation since kqueue's API shape (per-filter kevent records,
+    // not epoll's single combined bitmask — see apple_kqueue's doc
+    // comment) is different enough to have deserved one. Matrix-proven
+    // to cross-compile from this host; NOT run-verified — there is no
+    // Mac in this sandbox, the same honesty gap `has_db`'s ios/android
+    // split states for a different capability.
+    .has_reactor = true,
     .has_db = builtin.target.os.tag == .macos, // zig bundles Apple libc
     // headers for macos only; ios/tvos/watchos need the real SDK's
 };
@@ -55,30 +56,12 @@ pub const udpSend = shared.libc_fs.udpSend;
 pub const udpRecv = shared.libc_fs.udpRecv;
 pub const udpClose = shared.libc_fs.udpClose;
 
-pub const Reactor = void;
-pub fn reactorCreate() !Reactor {
-    return error.NotImplementedOnThisPlatform;
-}
-pub fn reactorAdd(r: Reactor, fd: i32, interest: @import("platform.zig").ReactorInterest) !void {
-    _ = r;
-    _ = fd;
-    _ = interest;
-    return error.NotImplementedOnThisPlatform;
-}
-pub fn reactorRemove(r: Reactor, fd: i32) !void {
-    _ = r;
-    _ = fd;
-    return error.NotImplementedOnThisPlatform;
-}
-pub fn reactorWait(r: Reactor, out: []@import("platform.zig").ReadyEvent, timeout_ms: i32) !usize {
-    _ = r;
-    _ = out;
-    _ = timeout_ms;
-    return error.NotImplementedOnThisPlatform;
-}
-pub fn reactorClose(r: Reactor) void {
-    _ = r;
-}
+pub const Reactor = shared.apple_kqueue.Reactor;
+pub const reactorCreate = shared.apple_kqueue.reactorCreate;
+pub const reactorAdd = shared.apple_kqueue.reactorAdd;
+pub const reactorRemove = shared.apple_kqueue.reactorRemove;
+pub const reactorWait = shared.apple_kqueue.reactorWait;
+pub const reactorClose = shared.apple_kqueue.reactorClose;
 
 pub fn nowMs() i64 {
     // Through libSystem's clock_gettime — on Apple platforms libSystem is
