@@ -133,6 +133,14 @@ init NAME DIR:
 package-web:
     ./tools/zmp package web
 
+# Assemble + structurally verify the Android AAR (needs a JDK; kotlinc optional)
+package-android:
+    ./tools/zmp package android
+
+# Assemble + structurally verify the iOS XCFramework
+package-ios:
+    ./tools/zmp package ios
+
 # Run the generated (not hand-written) TS binding test against the compiled wasm
 web-generated-test:
     node examples/ledger/platforms/web/test/generated.test.mjs

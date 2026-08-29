@@ -31,8 +31,8 @@ const phases = [
   {
     n: '05',
     title: 'Device toolchains',
-    status: 'gap',
-    body: "XCFramework packaging for iOS and an AAR for Android — turning the already-cross-compiled static libraries into the artifact shape each platform's dependency manager expects. The libraries build today; the packaging step does not exist.",
+    status: 'partial',
+    body: "zmp package ios/android assemble the real artifact shapes now: an XCFramework (both iOS slices, headers + modulemap, plist cross-checked against disk) and an AAR (shared C-ABI core per ABI, manifest, kotlinc-guarded classes.jar, the NDK-compilable JNI glue shipped inside), both symbol-verified. The remaining gap is the consumers: neither Gradle nor Xcode exists in this sandbox, so — unlike the web package, which is installed and RUN — these are assembled and structurally verified, never consumed.",
   },
   {
     n: '06',
@@ -46,7 +46,7 @@ const phases = [
   <section class="page-hero">
     <div class="container">
       <div class="page-hero__meta label">Roadmap / where this is headed</div>
-      <h1>Six phases.<br />Two done. Three in progress.<br />One named, unstarted.</h1>
+      <h1>Six phases.<br />Two done.<br />Four in progress.</h1>
       <p class="page-hero__lede">
         No phase is marked done until something built in it has been run and watched succeed —
         the same bar the rest of the site holds to.

@@ -1008,8 +1008,12 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   `node:module` `stripTypeScriptTypes()` API to strip the `.ts` to plain
   `.js` at pack time (no external `tsc`) for `main`, shipping the
   original `.ts` alongside for `types` and for bundler/source consumers.
-  `zmp package ios`/`android` (a real XCFramework/AAR) still need Xcode/
-  the Android SDK, unavailable here.
+  `zmp package ios`/`android` now assemble a real XCFramework and AAR
+  too — structurally verified (plist parsed and cross-checked against
+  disk, ELF/Mach-O machine + `zmp_ledger_*` symbol tables asserted),
+  with the honest degradation stated by each script: Xcode and Gradle,
+  the consumers, don't exist here, so the install-and-RUN half of this
+  doctrine stops at the web package.
 * **ABI versioning: `zmp.abi.json`'s `abi_hash` + the real
   `zmp_abi_hash()` export** — closes a real gap the manifest never
   guarded against: nothing stopped `api.zig` from changing without
@@ -1138,8 +1142,10 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   Kotlin/TS. The remaining gap to replacing the hand-written surfaces
   is ergonomics the manifest can't express (`settledAt: Date`,
   `balance(of:)` label rewording), not names.
-* Real platform builds: an actual XCFramework, AAR, or npm package — this
-  sandbox can't invoke Xcode or the Android toolchain to produce them.
+* ~~Real platform builds~~ — all three artifact shapes are now
+  assembled for real: the npm package (installed + RUN), the AAR and
+  the XCFramework (structurally + symbol-verified; consuming them needs
+  Gradle/Xcode — see the next struck bullet for the split).
 * ~~The wasm function-pointer-table bridge~~ — done, and it deleted the
   three workaround exports (`settle_sync`, `enable_event_queue`,
   `drain_event`) whose own docs demanded removal: the module exports its
@@ -1147,9 +1153,17 @@ node examples/ledger/platforms/web/test/generated.test.mjs
   bullet above and zmp_abi.h's wasm-only section). This is also the
   prerequisite the Phase-2/3 async event loop needed — completion no
   longer has to be assumed synchronous for the web binding to work.
-* `zmp package ios`/`android` — a real XCFramework or AAR, which needs
-  Xcode or the Android SDK; `zmp package web`'s npm tarball is done (see
-  below).
+* ~~`zmp package ios`/`android`~~ — done as far as a Linux host
+  honestly can: `zmp package android` builds a shared C-ABI core per
+  ABI (pure-Zig dynamic, no NDK needed) and zips a real AAR (manifest,
+  kotlinc-guarded classes.jar of the generated binding, the
+  NDK-compilable JNI glue source shipped inside so the artifact is
+  self-describing); `zmp package ios` assembles LedgerCore.xcframework
+  (both slices, headers + modulemap, the exact binaryTarget
+  Package.swift names). Residuals, stated by the scripts themselves:
+  never consumed by Gradle or Xcode, never run on a device; the glue
+  .so needs an NDK compile consumer-side (bionic headers ship with the
+  NDK, not zig).
 * Windows's file I/O, logging, and raw sockets specifically (native,
   wasm-freestanding, and WASI all have real file-I/O backends now, and
   native has real sockets too — see above; Windows needs ntdll's

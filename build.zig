@@ -702,6 +702,56 @@ pub fn build(b: *std.Build) void {
         kt_test_step.dependOn(&run_kt.step);
     }
 
+    // --- package libs: the cross-compiled artifacts zmp package android/ios assemble ---
+    // Android: a SHARED core per ABI (an AAR's jni/<abi>/ wants .so, the
+    // matrix builds static only). Pure-Zig dynamic — no libc, no NDK:
+    // lib.zig uses raw syscalls on the android family, so the .so links
+    // against nothing and bionic's loader can dlopen it. What CANNOT be
+    // built here is the generated JNI glue (LedgerJni.generated.c needs
+    // bionic's <string.h>/<stdlib.h> and <jni.h>, which ship with the
+    // NDK zig doesn't bundle) — so the AAR carries the plain C-ABI core
+    // and tools/package/android.sh states that residual out loud.
+    {
+        const android_rows = [_]struct { abi_dir: []const u8, query: std.Target.Query }{
+            .{ .abi_dir = "arm64-v8a", .query = .{ .cpu_arch = .aarch64, .os_tag = .linux, .abi = .android } },
+            .{ .abi_dir = "x86_64", .query = .{ .cpu_arch = .x86_64, .os_tag = .linux, .abi = .android } },
+        };
+        const android_libs_step = b.step("package-android-libs", "Cross-compile the shared C-ABI core for every Android ABI (for zmp package android)");
+        inline for (android_rows) |row| {
+            const row_target = b.resolveTargetQuery(row.query);
+            const mods = coreModules(b, row_target, optimize);
+            inline for (.{ mods.zmp, mods.zmp_std, mods.api, mods.lib_root, mods.abihash }) |mod| {
+                mod.pic = true; // a .so is PIC by definition
+            }
+            const lib = b.addLibrary(.{
+                .name = "ledger_core",
+                .linkage = .dynamic,
+                .root_module = mods.lib_root,
+            });
+            const install = b.addInstallArtifact(lib, .{ .dest_dir = .{ .override = .{ .custom = "package-android/jni/" ++ row.abi_dir } } });
+            android_libs_step.dependOn(&install.step);
+        }
+
+        // iOS: two STATIC slices (valid in an XCFramework) — the same
+        // queries the matrix already proves compile.
+        const ios_rows = [_]struct { slice: []const u8, query: std.Target.Query }{
+            .{ .slice = "ios-arm64", .query = .{ .cpu_arch = .aarch64, .os_tag = .ios } },
+            .{ .slice = "ios-arm64-simulator", .query = .{ .cpu_arch = .aarch64, .os_tag = .ios, .abi = .simulator } },
+        };
+        const ios_libs_step = b.step("package-ios-libs", "Cross-compile the static core per iOS slice (for zmp package ios)");
+        inline for (ios_rows) |row| {
+            const row_target = b.resolveTargetQuery(row.query);
+            const mods = coreModules(b, row_target, optimize);
+            const lib = b.addLibrary(.{
+                .name = "ledger_core",
+                .linkage = .static,
+                .root_module = mods.lib_root,
+            });
+            const install = b.addInstallArtifact(lib, .{ .dest_dir = .{ .override = .{ .custom = "package-ios/" ++ row.slice } } });
+            ios_libs_step.dependOn(&install.step);
+        }
+    }
+
     // --- benchmarks (Phase 6's "measured, not projected") ---
     // Always ReleaseFast regardless of -Doptimize: benchmarking a Debug
     // build measures safety checks and unoptimized code, not the
