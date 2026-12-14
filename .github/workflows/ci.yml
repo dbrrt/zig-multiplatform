@@ -67,8 +67,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 22
+          # Pinned to the bun that wrote site/bun.lock.
+          bun-version: 1.4.4
       - name: Build the presentation site
-        run: cd site && npm ci && npm run build
+        run: cd site && bun install --frozen-lockfile && bun run build
