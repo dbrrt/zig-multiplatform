@@ -1,7 +1,9 @@
 import { defineConfig } from 'astro/config';
 
 export default defineConfig({
-  site: 'https://example.com',
+  site: 'https://dbrrt.github.io',
+  base: '/zig-multiplatform',
+  trailingSlash: 'always',
   server: {
     port: 4321,
   },

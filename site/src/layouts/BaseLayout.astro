@@ -15,7 +15,10 @@ const nav = [
   { href: '/roadmap', label: 'Roadmap' },
 ];
 
-const currentPath = new URL(Astro.request.url).pathname;
+const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
+const currentPath = Astro.url.pathname.replace(/\/$/, '') || '/';
+const page = (href: string) => (href === '/' ? `${basePath}/` : `${basePath}${href}/`);
+const isCurrent = (href: string) => currentPath === page(href).replace(/\/$/, '');
 ---
 <!doctype html>
 <html lang="en">
@@ -29,7 +32,7 @@ const currentPath = new URL(Astro.request.url).pathname;
   <body>
     <header class="site-header">
       <div class="container site-header__inner">
-        <a href="/" class="brand" aria-label="ZMP home">
+        <a href={page('/')} class="brand" aria-label="ZMP home">
           <span class="brand__mark" aria-hidden="true">
             <svg viewBox="0 0 100 100" width="22" height="22" aria-hidden="true">
               <path d="M20 28 L40 28 L80 72 L60 72 Z" fill="none" stroke="currentColor" stroke-width="8" stroke-linejoin="round" />
@@ -42,14 +45,14 @@ const currentPath = new URL(Astro.request.url).pathname;
           <ul class="site-nav">
             {nav.map((item) => (
               <li>
-                <a href={item.href} aria-current={currentPath === item.href ? 'page' : undefined}>{item.label}</a>
+                <a href={page(item.href)} aria-current={isCurrent(item.href) ? 'page' : undefined}>{item.label}</a>
               </li>
             ))}
           </ul>
         </nav>
         <div class="header-actions">
           <a class="header-link" href="https://github.com/dbrrt/zig-multiplatform" rel="noopener">Source ↗</a>
-          <a class="btn btn--ghost header-cta" href="/get-started">Get started</a>
+          <a class="btn btn--ghost header-cta" href={page('/get-started')}>Get started</a>
         </div>
       </div>
     </header>
@@ -61,7 +64,7 @@ const currentPath = new URL(Astro.request.url).pathname;
     <footer class="site-footer">
       <div class="container">
         <div class="footer-top">
-          <a href="/" class="brand brand--footer">
+          <a href={page('/')} class="brand brand--footer">
             <span class="brand__mark" aria-hidden="true">
               <svg viewBox="0 0 100 100" width="20" height="20" aria-hidden="true">
                 <path d="M20 28 L40 28 L80 72 L60 72 Z" fill="none" stroke="currentColor" stroke-width="8" stroke-linejoin="round" />
@@ -75,11 +78,11 @@ const currentPath = new URL(Astro.request.url).pathname;
         <div class="footer-bottom">
           <nav aria-label="Footer">
             <ul class="footer-links">
-              <li><a href="/architecture">Architecture</a></li>
-              <li><a href="/modules">Modules</a></li>
-              <li><a href="/compoze">Compoze</a></li>
-              <li><a href="/roadmap">Roadmap</a></li>
-              <li><a href="/get-started">Get started</a></li>
+              <li><a href={page('/architecture')}>Architecture</a></li>
+              <li><a href={page('/modules')}>Modules</a></li>
+              <li><a href={page('/compoze')}>Compoze</a></li>
+              <li><a href={page('/roadmap')}>Roadmap</a></li>
+              <li><a href={page('/get-started')}>Get started</a></li>
               <li><a href="https://github.com/dbrrt/zig-multiplatform" rel="noopener">Source ↗</a></li>
             </ul>
           </nav>
