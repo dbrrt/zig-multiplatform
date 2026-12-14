@@ -1,9 +1,10 @@
-# Hosted CI: runs the SAME fail-fast sweep `just ci` / `tools/zmp ci` runs
-# locally — the workflow installs toolchains and delegates; it is never a
-# second source of truth for what "passing" means. Steps whose toolchain
-# is missing are skipped by zmp ci itself (pkg-config/command -v guards),
-# so trimming an install step below degrades coverage instead of breaking
-# the build.
+# Push to main runs only the unit suite (`zmp test`) plus the format
+# check. Pull requests and pushes to `compoze` run the full fail-fast
+# sweep `tools/zmp ci` runs locally — the workflow installs toolchains
+# and delegates; it is never a second source of truth for what the full
+# sweep covers. Steps whose toolchain is missing are skipped by zmp ci
+# itself (pkg-config/command -v guards), so trimming an install step
+# below degrades coverage instead of breaking the build.
 name: ci
 on:
   push:
@@ -11,11 +12,30 @@ on:
   pull_request:
 
 jobs:
+  unit:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+
+      - name: Format check
+        run: zig fmt --check runtime zmp-std examples compoze build.zig tools/genabi tools/gen-ts tools/gen-swift tools/gen-kotlin
+
+      - name: Unit tests
+        run: ./tools/zmp test
+
   ci:
-    # ubuntu-latest is Ubuntu 26.04. swift-actions/setup-swift@v2 rejects
-    # that image, and swift.org ships no Swift 6.0 toolchain for it
-    # (26.04 builds start at 6.4). 24.04 is the image this Swift pin
+    # Full sweep everywhere except a direct push to main, which is the
+    # unit job above. ubuntu-latest is Ubuntu 26.04. swift-actions/setup-swift@v2
+    # rejects that image, and swift.org ships no Swift 6.0 toolchain for
+    # it (26.04 builds start at 6.4). 24.04 is the image this Swift pin
     # installs on.
+    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -42,8 +62,8 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Install GTK4 headers (enables the gtk + compoze-desktop compile steps)
-        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev
+      - name: Install GTK4 headers and xmllint (gtk/compoze-desktop compile, AAR manifest check)
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libxml2-utils
 
       - name: Install Swift (enables swift-test, swift-generated-test, compoze-swift-test)
         uses: swift-actions/setup-swift@v2
