@@ -12,7 +12,11 @@ on:
 
 jobs:
   ci:
-    runs-on: ubuntu-latest
+    # ubuntu-latest is Ubuntu 26.04. swift-actions/setup-swift@v2 rejects
+    # that image, and swift.org ships no Swift 6.0 toolchain for it
+    # (26.04 builds start at 6.4). 24.04 is the image this Swift pin
+    # installs on.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
