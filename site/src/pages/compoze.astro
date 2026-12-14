@@ -174,58 +174,11 @@ const adapters = [
 </BaseLayout>
 
 <style>
-  .page-hero {
-    position: relative;
-    padding: 5rem 0 4rem;
-    background:
-      radial-gradient(120% 90% at 88% 12%, rgba(247, 164, 29, 0.10), transparent 55%),
-      radial-gradient(140% 110% at 0% 0%, var(--paper) 0%, transparent 42%),
-      linear-gradient(180deg, #ffffff 0%, #fafaf8 100%);
-  }
-  .page-hero::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: radial-gradient(60% 50% at 92% 18%, rgba(247, 164, 29, 0.06), transparent 70%);
-    mix-blend-mode: multiply;
-  }
-  .page-hero .container { position: relative; z-index: 1; }
-  .page-hero__meta { margin-bottom: 2rem; }
-  .page-hero h1 { margin-bottom: 1.5rem; }
-  .page-hero__lede { max-width: 44ch; font-size: 1.1rem; color: var(--text); }
-
-  .section { padding: 5rem 0; }
-  .section--paper { background: var(--paper); }
-
   .prose { max-width: 46rem; }
   .prose p { margin: 0 0 1.25rem; color: var(--text-dim); }
   .prose p:last-child { margin-bottom: 0; }
   .prose strong { color: var(--ink); }
 
-  .table-wrap { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-  th {
-    text-align: left;
-    font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
-    font-size: 0.68rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: var(--ink);
-    padding: 0.75rem 1rem;
-    border-top: var(--rule) solid var(--ink);
-    border-bottom: var(--rule-thin) solid var(--ink);
-    white-space: nowrap;
-    font-weight: 700;
-  }
-  td {
-    padding: 0.85rem 1rem;
-    border-bottom: var(--rule-thin) solid var(--line);
-    vertical-align: top;
-    color: var(--text-dim);
-  }
-  td:first-child { color: var(--ink); }
-  tr:last-child td { border-bottom: var(--rule) solid var(--ink); }
   .path { font-size: 0.78rem; color: var(--text-dim); }
 
   .matrix__note { max-width: 46rem; margin-top: 1.75rem; font-size: 0.9rem; }

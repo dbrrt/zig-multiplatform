@@ -28,6 +28,7 @@ const capabilities = [
 
 const legend = [
   { status: 'real', text: 'A real syscall or libc call, exercised by a test.' },
+  { status: 'partial', text: 'The code cross-compiles. Nothing in this repo has run it on that platform.' },
   { status: 'gap', text: 'NotImplementedOnThisPlatform — named, not silently stubbed.' },
 ];
 ---
@@ -132,7 +133,7 @@ const legend = [
             <tr>
               <td>Kotlin</td>
               <td><StatusPill status="real" /></td>
-              <td>Types, bodies, AND the JNI glue all generated; the binding is executed on a desktop JVM against the native core by <code>zig build kotlin-generated-test</code> (kotlinc-guarded — hosted CI runs it). Android packaging (AAR) remains roadmap phase 05.</td>
+              <td>Types, bodies, and the JNI glue are generated. The binding runs on a desktop JVM against the native core (<code>zig build kotlin-generated-test</code>). The AAR is assembled and checked; Gradle does not consume it here.</td>
             </tr>
           </tbody>
         </table>
@@ -142,55 +143,6 @@ const legend = [
 </BaseLayout>
 
 <style>
-  .page-hero {
-    position: relative;
-    padding: 5rem 0 4rem;
-    background:
-      radial-gradient(120% 90% at 88% 12%, rgba(247, 164, 29, 0.10), transparent 55%),
-      radial-gradient(140% 110% at 0% 0%, var(--paper) 0%, transparent 42%),
-      linear-gradient(180deg, #ffffff 0%, #fafaf8 100%);
-  }
-  .page-hero::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: radial-gradient(60% 50% at 92% 18%, rgba(247, 164, 29, 0.06), transparent 70%);
-    mix-blend-mode: multiply;
-  }
-  .page-hero .container { position: relative; z-index: 1; }
-  .page-hero__meta { margin-bottom: 2rem; }
-  .page-hero h1 { margin-bottom: 1.5rem; }
-  .page-hero__lede { max-width: 38ch; font-size: 1.1rem; color: var(--text); }
-
-  .section { padding: 5rem 0; }
-  .section--paper { background: var(--paper); }
-
-  .table-wrap { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-  /* Swiss table: horizontal rules only, no vertical lines */
-  th {
-    text-align: left;
-    font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
-    font-size: 0.68rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-    color: var(--ink);
-    padding: 0.75rem 1rem;
-    border-top: var(--rule) solid var(--ink);
-    border-bottom: var(--rule-thin) solid var(--ink);
-    white-space: nowrap;
-    font-weight: 700;
-  }
-  td {
-    padding: 0.85rem 1rem;
-    border-bottom: var(--rule-thin) solid var(--line);
-    vertical-align: top;
-    color: var(--text-dim);
-  }
-  td:first-child { color: var(--ink); }
-  tr:last-child td { border-bottom: var(--rule) solid var(--ink); }
-
   .matrix th:not(:first-child), .matrix .matrix__cell { text-align: center; }
   .matrix td:first-child { white-space: nowrap; color: var(--ink); }
 

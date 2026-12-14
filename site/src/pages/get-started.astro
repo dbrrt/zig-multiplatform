@@ -21,7 +21,7 @@ const demoCmd = `just demo
 
 const commands = [
   { cmd: 'zmp init <name> <path> [--dep]', body: 'Scaffold a new project — vendored runtime by default, or a real build.zig.zon dependency with --dep.' },
-  { cmd: 'zmp gen <target>', body: 'Run genabi and emit bindings for a target (ts today; swift/kotlin emit types now, bodies later).' },
+  { cmd: 'zmp gen <target>', body: 'Run genabi and emit bindings for ts, swift, or kotlin. Generated Swift and Kotlin bindings compile and run against the real core.' },
   { cmd: 'zmp wasm', body: 'Cross-compile the core to wasm32-freestanding for the web target.' },
   { cmd: 'zmp matrix', body: 'Cross-compile every platform target in the build matrix (native, iOS, Android, wasm, Windows).' },
   { cmd: 'zmp bindings --check', body: 'Regenerate bindings into a temp dir and diff against committed output — catches drift.' },
@@ -124,31 +124,7 @@ const walkthroughSteps = [
 </BaseLayout>
 
 <style>
-  .page-hero {
-    position: relative;
-    padding: 5rem 0 4rem;
-    background:
-      radial-gradient(120% 90% at 88% 12%, rgba(247, 164, 29, 0.10), transparent 55%),
-      radial-gradient(140% 110% at 0% 0%, var(--paper) 0%, transparent 42%),
-      linear-gradient(180deg, #ffffff 0%, #fafaf8 100%);
-  }
-  .page-hero::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: radial-gradient(60% 50% at 92% 18%, rgba(247, 164, 29, 0.06), transparent 70%);
-    mix-blend-mode: multiply;
-  }
-  .page-hero .container { position: relative; z-index: 1; }
-  .page-hero__meta { margin-bottom: 2rem; }
-  .page-hero h1 { margin-bottom: 1.5rem; }
-  .page-hero__lede { max-width: 40ch; font-size: 1.1rem; color: var(--text); }
-
-  .section { padding: 5rem 0; }
-  .section--paper { background: var(--paper); }
-
-  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: var(--rule-thin) solid var(--ink); }
+  .split { display: grid; grid-template-columns: 1fr 1fr; border: var(--rule-thin) solid var(--ink); }
   .init-card { padding: 1.75rem 1.5rem; border-right: var(--rule-thin) solid var(--ink); display: flex; flex-direction: column; gap: 0.75rem; }
   .init-card:last-child { border-right: none; }
   .init-card__head { display: flex; align-items: baseline; gap: 0.75rem; }
@@ -156,21 +132,8 @@ const walkthroughSteps = [
   .init-card p { font-size: 0.9rem; margin: 0; }
   .init-card pre { margin: 0; font-size: 0.78rem; }
 
-  .table-wrap { overflow-x: auto; margin-bottom: 2.5rem; }
-  table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-  th {
-    text-align: left;
-    font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
-    font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.1em;
-    color: var(--ink);
-    padding: 0.75rem 1rem;
-    border-top: var(--rule) solid var(--ink);
-    border-bottom: var(--rule-thin) solid var(--ink);
-    white-space: nowrap; font-weight: 700;
-  }
-  td { padding: 0.85rem 1rem; border-bottom: var(--rule-thin) solid var(--line); vertical-align: top; color: var(--text-dim); }
-  td:first-child { color: var(--ink); white-space: nowrap; }
-  tr:last-child td { border-bottom: var(--rule) solid var(--ink); }
+  .table-wrap { margin-bottom: 2.5rem; }
+  td:first-child { white-space: nowrap; }
 
   .two-cmds { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
   .two-cmds__item { display: flex; flex-direction: column; gap: 0.6rem; }

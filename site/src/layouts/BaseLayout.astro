@@ -9,12 +9,10 @@ interface Props {
 const { title, description = 'ZMP — one Zig core, every platform. Comptime reflection, one C ABI, generated bindings.' } = Astro.props;
 
 const nav = [
-  { href: '/', label: 'Index' },
   { href: '/architecture', label: 'Architecture' },
   { href: '/modules', label: 'Modules' },
   { href: '/compoze', label: 'Compoze' },
   { href: '/roadmap', label: 'Roadmap' },
-  { href: '/get-started', label: 'Get started' },
 ];
 
 const currentPath = new URL(Astro.request.url).pathname;
@@ -104,7 +102,8 @@ const currentPath = new URL(Astro.request.url).pathname;
     display: flex;
     align-items: center;
     gap: 2rem;
-    height: 4rem;
+    min-height: 4rem;
+    padding: 0.65rem 0;
   }
   .brand {
     display: inline-flex;
@@ -198,10 +197,12 @@ const currentPath = new URL(Astro.request.url).pathname;
   .footer-meta { color: var(--text-faint); }
 
   @media (max-width: 800px) {
-    .site-header__inner { gap: 1rem; }
+    .site-header__inner { flex-wrap: wrap; gap: 0.7rem 1rem; }
+    .brand { margin-right: auto; }
     .brand__meta { display: none; }
-    .site-nav { gap: 1rem; flex-wrap: wrap; }
+    nav { flex: 1 1 100%; order: 3; }
+    .header-actions { order: 2; }
+    .site-nav { gap: 0.85rem 1.1rem; flex-wrap: wrap; }
     .header-link { display: none; }
-    .header-cta { display: none; }
   }
 </style>

@@ -135,31 +135,7 @@ const abiSteps = [
 </BaseLayout>
 
 <style>
-  .page-hero {
-    position: relative;
-    padding: 5rem 0 4rem;
-    background:
-      radial-gradient(120% 90% at 88% 12%, rgba(247, 164, 29, 0.10), transparent 55%),
-      radial-gradient(140% 110% at 0% 0%, var(--paper) 0%, transparent 42%),
-      linear-gradient(180deg, #ffffff 0%, #fafaf8 100%);
-  }
-  .page-hero::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: radial-gradient(60% 50% at 92% 18%, rgba(247, 164, 29, 0.06), transparent 70%);
-    mix-blend-mode: multiply;
-  }
-  .page-hero .container { position: relative; z-index: 1; }
-  .page-hero__meta { margin-bottom: 2rem; }
-  .page-hero h1 { margin-bottom: 1.5rem; }
-  .page-hero__lede { max-width: 38ch; font-size: 1.1rem; color: var(--text); }
-
-  .section { padding: 5rem 0; }
-  .section--paper { background: var(--paper); }
-
-  .layers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border: var(--rule-thin) solid var(--ink); }
+  .layers { display: grid; grid-template-columns: repeat(3, 1fr); border: var(--rule-thin) solid var(--ink); }
   .layer { padding: 1.75rem 1.5rem; border-right: var(--rule-thin) solid var(--ink); display: flex; flex-direction: column; gap: 0.7rem; }
   .layer:last-child { border-right: none; }
   .layer__title {

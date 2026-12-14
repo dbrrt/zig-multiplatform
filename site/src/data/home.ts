@@ -1,5 +1,4 @@
-// Home page content. Terse, declarative — Swiss copy: short noun-phrase
-// headings, declarative sentences, no marketing prose.
+// Home page samples. Names match the scaffolded counter bindings.
 
 export const coreSample = `// core/api.zig — this file is the interface.
 pub const CounterError = error{
@@ -18,8 +17,6 @@ pub const Counter = zmp.exported(struct {
     }
 });`;
 
-// One C snippet — identical on every native platform, which is the point.
-// Names are from the scaffolded counter_abi.h verbatim.
 export const cSample = `#include "counter_abi.h"
 
 zmp_handle h;
@@ -34,14 +31,12 @@ const counter = await Counter.create();
 await counter.increment(1n);
 console.log(await counter.value()); // 1n`;
 
-export const swiftSample = `// Generated/Counter.generated.swift — types AND
-// marshaling bodies generated; run against the real core in CI.
+export const swiftSample = `// Generated/Counter.generated.swift
 let counter = try Counter()
 try counter.increment(1)
 print(try counter.value()) // 1`;
 
-export const kotlinSample = `// Generated/Counter.generated.kt — types, bodies, and the
-// JNI glue all generated; run on a desktop JVM against the real core in CI.
+export const kotlinSample = `// Generated/Counter.generated.kt
 val counter = Counter.create()
 counter.increment(1)
 println(counter.value()) // 1`;
@@ -49,11 +44,10 @@ println(counter.value()) // 1`;
 export interface PlatformTab {
   id: string;
   label: string;
-  icon: string; // inline SVG path data, 24x24 viewBox
+  icon: string;
   build: string;
   code: string;
   lang: string;
-  status: string;
 }
 
 export const platformTabs: PlatformTab[] = [
@@ -64,7 +58,6 @@ export const platformTabs: PlatformTab[] = [
     build: 'zig build matrix   # → zig-out/targets/android-aarch64/',
     code: kotlinSample,
     lang: 'Kotlin',
-    status: 'Core cross-compiles. Kotlin types, bodies, and JNI glue all generated — the binding is executed on a desktop JVM against the real core in CI. AAR packaging remains open.',
   },
   {
     id: 'ios',
@@ -73,7 +66,6 @@ export const platformTabs: PlatformTab[] = [
     build: 'zig build matrix   # → zig-out/targets/ios-aarch64/',
     code: swiftSample,
     lang: 'Swift',
-    status: 'Core cross-compiles. Swift types and bodies both generated — the generated binding is compiled and RUN against the native core in CI.',
   },
   {
     id: 'windows',
@@ -82,7 +74,6 @@ export const platformTabs: PlatformTab[] = [
     build: 'zig build matrix   # → zig-out/targets/windows-x86_64/',
     code: cSample,
     lang: 'C',
-    status: 'Core cross-compiles. Runtime clock, logging, CSPRNG. File I/O and sockets return NotImplementedOnThisPlatform — stated in code.',
   },
   {
     id: 'linux',
@@ -91,7 +82,6 @@ export const platformTabs: PlatformTab[] = [
     build: 'zig build test     # native — the fully-tested row',
     code: cSample,
     lang: 'C',
-    status: 'Everything tested in this repo runs here: raw syscalls (no libc), epoll reactor, async HTTP, the full 109-test suite.',
   },
   {
     id: 'macos',
@@ -100,39 +90,13 @@ export const platformTabs: PlatformTab[] = [
     build: 'zig build matrix   # → zig-out/targets/macos-aarch64/',
     code: cSample,
     lang: 'C',
-    status: 'Core cross-compiles (Intel + Apple Silicon). Runtime uses libc here. Not exercised on real hardware in this repo.',
   },
   {
     id: 'web',
     label: 'Web',
     icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 0c-2.5 2.4-3.8 5.6-3.8 9s1.3 6.6 3.8 9m0-18c2.5 2.4 3.8 5.6 3.8 9s-1.3 6.6-3.8 9M3.5 9h17M3.5 15h17',
-    build: 'zmp wasm && zmp gen ts   # compile + generate the binding',
+    build: 'zmp wasm && zmp gen ts',
     code: tsSample,
     lang: 'TypeScript',
-    status: 'The most complete target. Generated TS binding tested end-to-end against the compiled wasm, shipped as a real npm package.',
   },
-];
-
-export const howItWorks = [
-  { n: '01', text: 'Write ordinary Zig. A pub struct with methods is an object; a pub struct with only fields is a record. No annotations, no schema file.' },
-  { n: '02', text: 'genabi reflects api.zig at compile time via @typeInfo into one wire manifest — run twice, natively and under wasm, because pointer sizes differ and the manifest must tell the truth for each.' },
-  { n: '03', text: 'The same core compiles to a static library for every target: 10 platform/arch rows in one build matrix, from one machine, no per-platform SDKs for the core itself.' },
-  { n: '04', text: 'Generators turn the manifest into typed bindings. An ABI hash is baked into both the library and every binding; a mismatch is a loud error at load time, not a wrong field offset at 2 a.m.' },
-];
-
-export const works = [
-  'Runtime core — generation-checked handles, event loop, futures. 109 tests across runtime, zmp-std, and the example core.',
-  'Cross-compilation to all 10 targets, verified in one command: zmp ci.',
-  'Generated TypeScript binding, tested against the real compiled wasm.',
-  'Standard library — time, log, serde, store, task, crypto, http (incl. non-blocking async on Linux).',
-  'Multi-threaded C ABI conformance — 8 threads, 40,000 contended ops, zero lost updates.',
-  'Benchmarked, not projected — handle resolve ~0.8 ns, async HTTP ~30k req/s on loopback.',
-];
-
-export const notYet = [
-  'Swift and Kotlin generated method bodies — types generate today; calls are hand-wired C ABI.',
-  'TLS — http is plaintext-only.',
-  'Async I/O beyond Linux/Android — kqueue and IOCP reactors.',
-  'XCFramework / AAR packaging.',
-  'A 1.0 stability promise.',
 ];

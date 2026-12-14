@@ -1,57 +1,15 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import SectionHeading from '../components/SectionHeading.astro';
-import StatusPill from '../components/StatusPill.astro';
-import { coreSample, platformTabs, howItWorks } from '../data/home';
+import { coreSample, platformTabs } from '../data/home';
 
 const pillars = [
   { n: '01', title: 'Comptime reflection', body: 'No schema file. genabi walks api.zig via @typeInfo at compile time — a pub struct with methods is an object, a pub struct with only fields is a record. The source is the manifest.' },
   { n: '02', title: 'C ABI core', body: 'One static library per target. Handles are a bare u64; records cross by const pointer. The same primitive that wasm32, AArch64, and x86-64 lower predictably.' },
-  { n: '03', title: 'Generated bindings', body: 'Swift, Kotlin, TypeScript, and C call it natively. An ABI hash baked into both the library and every binding turns drift into a loud, named error at load time — not a wrong offset at 2 a.m.' },
-];
-
-const stats = [
-  { value: '1', label: 'Zig core' },
-  { value: '6', label: 'call sites' },
-  { value: '10', label: 'target rows' },
-  { value: '106', label: 'tests, watched' },
-];
-
-const targets = [
-  { name: 'Swift', note: 'iOS · macOS' },
-  { name: 'Kotlin', note: 'Android' },
-  { name: 'TypeScript', note: 'wasm32-web' },
-  { name: 'C', note: 'every native target' },
-  { name: 'wasm', note: 'freestanding' },
-  { name: 'Android', note: 'aarch64' },
-];
-
-const features = [
-  { title: 'ABI hash', body: 'A structural fingerprint computed the same way twice — in genabi and in the compiled library. Stale binding is a named error, not a wrong field offset.' },
-  { title: 'Handle table', body: 'Generation-checked, refcounted. Resolve ~0.8 ns; 8-thread contended lock ~320 ns/op. Measured, not projected.' },
-  { title: 'EventLoop', body: 'Posted tasks, never direct calls. One queue-drain point for reactor-driven completion and every other task alike.' },
-  { title: 'Reactor', body: 'epoll on Linux/Android, kqueue on Apple (cross-compile-proven, not run-verified), bridged via ReactorPump on a background thread that posts. IOCP named, unstarted.' },
-  { title: 'HTTP', body: 'get() blocking by design; getAsync fully non-blocking — the EINPROGRESS / SO_ERROR connect dance. Plaintext only today; TLS is the gap.' },
-  { title: 'Crypto', body: 'CSPRNG, SHA-256, HMAC. Own implementation, no external deps, tested against known vectors.' },
-  { title: 'bindings --check', body: 'Regenerate into a temp dir and diff against committed output. Catches drift before review, not after.' },
-  { title: 'zmp ci', body: 'The full fail-fast sweep — unit, matrix, --check, wasm probes, gen round trip, init round trip. One command.' },
-  { title: 'zmp bench', body: 'ReleaseFast harness: handle table, EventLoop, both HTTP clients over real loopback. Numbers from the machine that runs them.' },
-  { title: 'Capability matrix', body: 'Per-platform real vs. gap, declared in code. NotImplementedOnThisPlatform is named, never silently stubbed.' },
-  { title: 'Versioning contract', body: 'VERSIONING.md pins what ships together: runtime/zmp-std API, manifest schema, ABI-hash semantics.' },
-  { title: 'Init round-trip', body: 'zmp init a project, run its suite, regenerate, re-test. The scaffold is itself a conformance check.' },
-];
-
-const phases = [
-  { n: '01', title: 'CI + ABI hash', status: 'real' as const, body: 'zmp ci runs the full fail-fast sweep; zmp_abi_hash() gives every binding a checkable staleness guard.' },
-  { n: '02', title: 'Distribution', status: 'real' as const, body: 'build.zig.zon makes ZMP a fetchable Zig package; zmp init vendors or depends on it.' },
-  { n: '03', title: 'Async runtime', status: 'partial' as const, body: 'Reactor + ReactorPump + close protocol + http.getAsync — real on epoll; kqueue matrix-proven on Apple. IOCP open.' },
-  { n: '04', title: 'zmp.db / TLS', status: 'gap' as const, body: 'Neither exists yet. TLS blocks a real HTTPS getAsync; zmp.db is unscoped beyond the name.' },
-  { n: '05', title: 'Device toolchains', status: 'gap' as const, body: 'XCFramework for iOS and AAR for Android — the packaging step, not the cross-compile.' },
-  { n: '06', title: 'Stability & benchmarks', status: 'partial' as const, body: 'zmp bench is real now; the 1.0 semver commitment per VERSIONING.md remains unmade.' },
+  { n: '03', title: 'Generated bindings', body: 'Swift, Kotlin, TypeScript, and C call it natively. An ABI hash baked into both the library and every binding turns drift into a loud, named error at load time.' },
 ];
 ---
 <BaseLayout title="ZMP">
-  <!-- HERO -->
   <section class="hero">
     <div class="container">
       <div class="hero__meta label">ZMP / Zig Multiplatform — v0.1.0</div>
@@ -59,8 +17,7 @@ const phases = [
       <div class="hero__grid grid">
         <p class="hero__lede">
           Write the logic once in Zig. ZMP compiles it for every target and generates the typed
-          bindings — Swift, Kotlin, TypeScript, and C call it natively. UIs stay native. The
-          source is the interface.
+          bindings — Swift, Kotlin, TypeScript, and C call it natively.
         </p>
         <div class="hero__cmd">
           <span class="hero__prompt">$</span>
@@ -72,14 +29,11 @@ const phases = [
 
   <hr class="rule" />
 
-  <!-- §01 WHAT IS ZMP -->
   <section class="section">
     <div class="container">
       <SectionHeading index="§01" eyebrow="what is zmp" title="A framework for content-driven cores" />
       <p class="lede">
-        ZMP is a Zig framework for building one piece of logic and shipping it to every platform —
-        the runtime that runs it, the manifest that describes it, and the bindings that call it,
-        from one source file.
+        One source file produces the runtime, the manifest, and the bindings.
       </p>
       <div class="pillars">
         {pillars.map((p) => (
@@ -95,18 +49,9 @@ const phases = [
 
   <hr class="rule" />
 
-  <!-- §02 ONE CORE, SIX CALL SITES -->
   <section class="section section--paper">
     <div class="container">
       <SectionHeading index="§02" eyebrow="one core, six call sites" title="The counter, on every platform" />
-      <div class="stats">
-        {stats.map((s) => (
-          <div class="stat">
-            <span class="stat__value tabular">{s.value}</span>
-            <span class="stat__label label">{s.label}</span>
-          </div>
-        ))}
-      </div>
       <div class="hello">
         <div class="hello__core">
           <span class="label label--ink">core/api.zig</span>
@@ -151,78 +96,6 @@ const phases = [
       </div>
     </div>
   </section>
-
-  <hr class="rule" />
-
-  <!-- §03 MAXIMUM FLEXIBILITY -->
-  <section class="section">
-    <div class="container">
-      <SectionHeading index="§03" eyebrow="maximum flexibility" title="Zero lock-in to a target" />
-      <p class="lede">
-        ZMP supports every target the C ABI reaches. Bring your own UI layer — Swift, Kotlin,
-        TypeScript, or raw C — and the generated binding calls the same compiled core.
-      </p>
-      <div class="targets">
-        {targets.map((t) => (
-          <div class="target">
-            <span class="target__name">{t.name}</span>
-            <span class="target__note label">{t.note}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  </section>
-
-  <hr class="rule" />
-
-  <!-- §04 FULLY FEATURED -->
-  <section class="section section--paper">
-    <div class="container">
-      <SectionHeading index="§04" eyebrow="fully featured" title="Everything the scaffold runs" />
-      <div class="features">
-        {features.map((f) => (
-          <article class="feature">
-            <h3 class="feature__title">{f.title}</h3>
-            <p class="feature__body">{f.body}</p>
-          </article>
-        ))}
-      </div>
-    </div>
-  </section>
-
-  <hr class="rule" />
-
-  <!-- §05 ROADMAP -->
-  <section class="section">
-    <div class="container">
-      <SectionHeading index="§05" eyebrow="roadmap" title="Six phases. Two done. Two in progress. Two named." />
-      <p class="section-lede">
-        No phase is marked done until something built in it has been run and watched succeed —
-        the same bar the rest of the site holds to.
-      </p>
-      <ol class="phases">
-        {phases.map((p) => (
-          <li class="phase">
-            <div class="phase__marker">
-              <span class="phase__n tabular">{p.n}</span>
-            </div>
-            <div class="phase__body">
-              <div class="phase__head">
-                <h3>{p.title}</h3>
-                <StatusPill status={p.status} />
-              </div>
-              <p>{p.body}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
-      <p class="status-more">
-        <a href="/roadmap">Full roadmap →</a>
-        <span class="sep">·</span>
-        <a href="/modules">Status module by module →</a>
-      </p>
-    </div>
-  </section>
 </BaseLayout>
 
 <script>
@@ -249,32 +122,18 @@ const phases = [
 </script>
 
 <style>
-  .hero {
-    position: relative;
-    padding: 5rem 0 4rem;
-    background:
-      radial-gradient(120% 90% at 88% 12%, rgba(247, 164, 29, 0.10), transparent 55%),
-      radial-gradient(140% 110% at 0% 0%, var(--paper) 0%, transparent 42%),
-      linear-gradient(180deg, #ffffff 0%, #fafaf8 100%);
-  }
-  .hero::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: radial-gradient(60% 50% at 92% 18%, rgba(247, 164, 29, 0.06), transparent 70%);
-    mix-blend-mode: multiply;
-  }
-  .hero .container { position: relative; z-index: 1; }
-  .hero__meta { margin-bottom: 2rem; }
-  .hero__title { margin-bottom: 2.5rem; }
-  .hero__grid { margin-bottom: 1.5rem; align-items: start; }
-  .hero__lede { grid-column: span 6; font-size: 1.15rem; color: var(--text); max-width: 38ch; }
+  .hero { padding: 4.5rem 0 3.5rem; }
+  .hero__meta { margin-bottom: 1.5rem; }
+  .hero__title { margin-bottom: 2rem; }
+  .hero__grid { align-items: end; }
+  .hero__lede { grid-column: span 6; font-size: 1.15rem; color: var(--text); max-width: 36ch; }
   .hero__cmd {
     grid-column: span 6;
-    align-self: end;
-    display: inline-flex; align-items: center; gap: 0.6rem;
-    background: var(--code-bg); color: var(--code-text);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    background: var(--code-bg);
+    color: var(--code-text);
     padding: 0.85rem 1.1rem;
     font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
     font-size: 0.82rem;
@@ -283,13 +142,9 @@ const phases = [
   .hero__prompt { color: var(--accent); user-select: none; }
   .hero__cmd code { background: none; color: inherit; padding: 0; font-size: inherit; white-space: nowrap; }
 
-  .section { padding: 5rem 0; }
-  .section--paper { background: var(--paper); }
-
   .lede { max-width: 46rem; margin-bottom: 2.5rem; font-size: 1.1rem; color: var(--text); }
-  .section-lede { max-width: 46rem; margin-bottom: 2.5rem; font-size: 1.05rem; }
 
-  .pillars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border: var(--rule-thin) solid var(--ink); }
+  .pillars { display: grid; grid-template-columns: repeat(3, 1fr); border: var(--rule-thin) solid var(--ink); }
   .pillar { padding: 1.75rem 1.5rem; border-right: var(--rule-thin) solid var(--ink); display: flex; flex-direction: column; gap: 0.75rem; }
   .pillar:last-child { border-right: none; }
   .pillar__n {
@@ -299,86 +154,31 @@ const phases = [
   .pillar__title { font-size: 1.15rem; }
   .pillar__body { font-size: 0.92rem; margin: 0; color: var(--text); max-width: 36ch; }
 
-  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; border: var(--rule-thin) solid var(--ink); margin-bottom: 3rem; }
-  .stat { padding: 1.5rem; border-right: var(--rule-thin) solid var(--ink); display: flex; flex-direction: column; gap: 0.4rem; }
-  .stat:last-child { border-right: none; }
-  .stat__value {
-    font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
-    font-size: 2.6rem; font-weight: 700; color: var(--ink); line-height: 1; letter-spacing: -0.03em;
-  }
-  .stat__label { color: var(--text-faint); }
-
   .hello { display: grid; grid-template-columns: 1fr 1.15fr; gap: 2rem; align-items: start; }
   .hello__core { display: flex; flex-direction: column; gap: 0.6rem; }
   .hello__code { margin: 0; font-size: 0.8rem; }
 
-  .tabs__list { display: flex; flex-wrap: wrap; gap: 0; margin-bottom: 1.5rem; border-bottom: var(--rule-thin) solid var(--ink); }
+  .tabs__list { display: flex; flex-wrap: wrap; border-bottom: var(--rule-thin) solid var(--ink); margin-bottom: 1.5rem; }
   .tabs__tab {
     display: inline-flex; flex-direction: column; align-items: center; gap: 0.3rem;
     font-family: inherit; font-size: 0.74rem; font-weight: 700;
     color: var(--text-dim); background: transparent;
     border: none; border-bottom: 3px solid transparent;
     padding: 0.6rem 1rem 0.55rem; cursor: pointer; margin-bottom: -1px;
-    letter-spacing: 0.02em;
   }
   .tabs__tab:hover { color: var(--ink); }
   .tabs__tab[aria-selected='true'] { color: var(--ink); border-bottom-color: var(--accent); }
-
   .panel__head { display: flex; align-items: center; gap: 1rem; margin-bottom: 0.85rem; flex-wrap: wrap; }
-  .panel__build { background: var(--paper); font-size: 0.78rem; }
-  .tabs__panel pre { margin: 0 0 1rem; font-size: 0.8rem; }
-
-  .targets { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0; border: var(--rule-thin) solid var(--ink); }
-  .target { padding: 1.5rem 1.25rem; border-right: var(--rule-thin) solid var(--ink); display: flex; flex-direction: column; gap: 0.5rem; }
-  .target:last-child { border-right: none; }
-  .target__name { font-size: 1.05rem; font-weight: 700; color: var(--ink); }
-  .target__note { color: var(--text-faint); }
-
-  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border: var(--rule-thin) solid var(--ink); }
-  .feature { padding: 1.5rem 1.5rem; border-right: var(--rule-thin) solid var(--ink); border-bottom: var(--rule-thin) solid var(--ink); display: flex; flex-direction: column; gap: 0.6rem; }
-  .feature:nth-child(3n) { border-right: none; }
-  .feature:nth-last-child(-n+3) { border-bottom: none; }
-  .feature__title {
-    font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
-    font-size: 0.95rem; font-weight: 700; color: var(--ink);
-  }
-  .feature__body { font-size: 0.88rem; margin: 0; color: var(--text); max-width: 38ch; }
-
-  .phases { list-style: none; margin: 0 0 1.5rem; padding: 0; max-width: 48rem; }
-  .phase {
-    display: grid;
-    grid-template-columns: 4rem 1fr;
-    gap: 1.75rem;
-    padding: 1.5rem 0;
-    border-top: var(--rule-thin) solid var(--line);
-  }
-  .phase:first-child { border-top: var(--rule) solid var(--ink); }
-  .phase:last-child { border-bottom: var(--rule) solid var(--ink); }
-  .phase__marker { display: flex; align-items: baseline; }
-  .phase__n {
-    font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
-    font-size: 1.5rem; font-weight: 700; color: var(--accent-ink); line-height: 1;
-  }
-  .phase__head { display: flex; align-items: baseline; gap: 1rem; margin-bottom: 0.5rem; flex-wrap: wrap; }
-  .phase__head h3 { margin: 0; font-size: 1.1rem; }
-  .phase__body p { margin: 0; font-size: 0.92rem; max-width: 56ch; color: var(--text); }
-
-  .status-more { font-size: 0.92rem; }
-  .status-more .sep { color: var(--text-faint); margin: 0 0.5rem; }
+  .panel__build { background: var(--bg); font-size: 0.78rem; }
+  .tabs__panel pre { margin: 0; font-size: 0.8rem; }
 
   @media (max-width: 900px) {
     .hero__lede, .hero__cmd { grid-column: span 1; }
+    .hero__cmd { max-width: 100%; }
+    .hero__cmd code { white-space: normal; overflow-wrap: anywhere; }
     .pillars { grid-template-columns: 1fr; }
     .pillar { border-right: none; border-bottom: var(--rule-thin) solid var(--ink); }
     .pillar:last-child { border-bottom: none; }
-    .stats { grid-template-columns: repeat(2, 1fr); }
-    .stat:nth-child(2n) { border-right: none; }
     .hello { grid-template-columns: 1fr; }
-    .targets { grid-template-columns: repeat(2, 1fr); }
-    .target:nth-child(2n) { border-right: none; }
-    .features { grid-template-columns: 1fr; }
-    .feature { border-right: none; border-bottom: var(--rule-thin) solid var(--ink); }
-    .feature:last-child { border-bottom: none; }
-    .phase { grid-template-columns: 3rem 1fr; gap: 1rem; }
   }
 </style>
