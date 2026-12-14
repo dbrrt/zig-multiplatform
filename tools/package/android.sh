@@ -5,8 +5,9 @@
 # web.sh's doctrine is assemble → pack → install into a disposable
 # consumer → RUN. The run half needs Gradle/AGP and a device, neither of
 # which exists here, so this script's verification is DEGRADED ON
-# PURPOSE and says so: structural asserts on the zip layout, xmllint on
-# the manifest, readelf/nm on every packed .so (right machine, DYN type,
+# PURPOSE and says so: structural asserts on the zip layout, a stdlib
+# XML parse of the manifest (no xmllint — GitHub's Ubuntu image does
+# not ship it), readelf/nm on every packed .so (right machine, DYN type,
 # the zmp_ledger_* exports actually present), and a class listing of
 # classes.jar when kotlinc built one. Never consumed by Gradle, never
 # run on a device — that is the stated residual, not a hidden one.
@@ -65,9 +66,16 @@ for entry in "AndroidManifest.xml" "jni/arm64-v8a/libledger_core.so" "jni/x86_64
 done
 echo "✓ zip layout: manifest + both ABI .so files + the NDK-compilable glue source"
 
-xmllint --noout "$stage/aar/AndroidManifest.xml"
-grep -q 'package="com.example.ledger"' "$stage/aar/AndroidManifest.xml"
-echo "✓ AndroidManifest.xml: well-formed, right package"
+python3 - "$stage/aar/AndroidManifest.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+root = ET.parse(sys.argv[1]).getroot()
+pkg = root.attrib.get("package")
+if pkg != "com.example.ledger":
+    raise SystemExit(f"FAIL: AndroidManifest.xml package is {pkg!r}")
+print("✓ AndroidManifest.xml: well-formed, right package")
+PY
 
 check_so() {
   local so="$1" machine="$2"

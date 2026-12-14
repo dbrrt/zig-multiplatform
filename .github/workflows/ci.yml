@@ -62,8 +62,8 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Install GTK4 headers and xmllint (gtk/compoze-desktop compile, AAR manifest check)
-        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libxml2-utils
+      - name: Install GTK4 headers (enables the gtk + compoze-desktop compile steps)
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev
 
       - name: Install Swift (enables swift-test, swift-generated-test, compoze-swift-test)
         uses: swift-actions/setup-swift@v2
