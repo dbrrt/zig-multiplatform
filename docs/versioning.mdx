@@ -1,0 +1,21 @@
+---
+title: Versioning
+description: What can change in a patch, a minor and a major release.
+icon: git-branch
+---
+
+ZMP has not reached 1.0. These are the rules it intends to follow until then. [VERSIONING.md](https://github.com/dbrrt/zig-multiplatform/blob/main/VERSIONING.md) has the full text.
+
+| Release | Can change |
+| --- | --- |
+| Patch, 0.1.x | Fixes, tests, documentation, and new modules or functions |
+| Minor, 0.x.0 | New parameters, new error cases, the format of the manifest, and platform features that become available |
+| Major, x.0.0 | Removed or renamed declarations, changed signatures, the way the API fingerprint is computed, and the oldest supported Zig version |
+
+The rules cover three things:
+
+- the public declarations of `zmp` and `zmp_std`
+- the format of `zmp.abi.json`
+- the meaning of `zmp_abi_hash()`
+
+They don't cover the generated bindings.

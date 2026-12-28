@@ -1,0 +1,28 @@
+---
+import Demo from './Demo.astro';
+
+interface Props {
+  kind: 'iphone' | 'android' | 'window';
+  show?: string;
+}
+const { kind, show } = Astro.props;
+const look = { iphone: 'ios', android: 'android', window: 'desktop' } as const;
+---
+<div class:list={['device', kind === 'android' ? 'droid' : kind]}>
+  <div class="screen">
+    {kind === 'window' ? (
+      <div class="titlebar" aria-hidden="true"><span>Ledger</span><i></i></div>
+    ) : (
+      <div class="statusbar" aria-hidden="true">
+        <span>9:41</span><i></i>
+        <svg viewBox="0 0 46 12" width="46" height="12" fill="currentColor">
+          <rect x="0" y="8" width="3" height="4" rx="1" /><rect x="4.5" y="5.5" width="3" height="6.5" rx="1" /><rect x="9" y="3" width="3" height="9" rx="1" /><rect x="13.5" y="0" width="3" height="12" rx="1" />
+          <rect x="22.5" y=".5" width="20" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".5" /><rect x="24" y="2" width="17" height="8" rx="2" /><rect x="44" y="4" width="1.6" height="4" rx=".8" opacity=".5" />
+        </svg>
+      </div>
+    )}
+    {kind !== 'window' && <div class="appbar" aria-hidden="true">Ledger</div>}
+    <Demo look={look[kind]} show={show} />
+    {kind !== 'window' && <div class="homebar" aria-hidden="true"></div>}
+  </div>
+</div>

@@ -1,184 +1,277 @@
 ---
-import BaseLayout from '../layouts/BaseLayout.astro';
-import SectionHeading from '../components/SectionHeading.astro';
-import { coreSample, platformTabs } from '../data/home';
+import '@fontsource-variable/archivo/wdth.css';
+import '@fontsource-variable/red-hat-mono';
+import '../styles/site.css';
+import { Code } from 'astro:components';
+import Device from '../components/Device.astro';
+import Explorer from '../components/Explorer.astro';
+import Icon from '../components/Icon.astro';
+import { docs, home, repo } from '../links';
+import { theme } from '../shiki';
 
-const pillars = [
-  { n: '01', title: 'Comptime reflection', body: 'No schema file. genabi walks api.zig via @typeInfo at compile time — a pub struct with methods is an object, a pub struct with only fields is a record. The source is the manifest.' },
-  { n: '02', title: 'C ABI core', body: 'One static library per target. Handles are a bare u64; records cross by const pointer. The same primitive that wasm32, AArch64, and x86-64 lower predictably.' },
-  { n: '03', title: 'Generated bindings', body: 'Swift, Kotlin, TypeScript, and C call it natively. An ABI hash baked into both the library and every binding turns drift into a loud, named error at load time.' },
+const title = 'Zig Multiplatform: one Zig core for Swift, Kotlin and TypeScript';
+const description =
+  'ZMP is a Zig framework for sharing one core between iOS, Android, the web and the desktop. It reads your Zig API and generates the bindings.';
+
+// Shortened from tools/genabi/sample-output.json and Ledger.generated.swift.
+const manifest = `{
+  "name": "balanceOf",
+  "params": [
+    { "name": "person", "type_ref": "api.Person" }
+  ],
+  "return_type": "api.Money",
+  "throws": "api.LedgerError"
+}`;
+const swift = `public func balanceOf(person: Person) throws -> Money {
+  var out = zmp_money()
+  let code = person.withZmpValue { person_ptr in
+    zmp_ledger_balance_of(handle, person_ptr, &out)
+  }
+  try LedgerError.check(code)
+  return Money(from: out)
+}`;
+// From compoze/examples/ledger-ui/view.zig.
+const view = `c.section(.{ .title = "Settlement" }, &.{
+    c.button(.{
+        .key = "settle",
+        .label = "Settle",
+        .enabled = !s.settling,
+        .on_click = .settle,
+    }),
+    c.text(.{ .key = "receipt", .value = s.receipt }),
+}),`;
+// Calls from the generated-binding tests listed in calls.ts.
+const swiftCalls = `try ledger.addExpense(
+  paidBy: alice,
+  amount: Money(cents: 100, currency: .usd),
+  splitAmong: [alice, bob])
+let balance = try ledger.balanceOf(person: alice)
+let receipt = try await ledger.settle()`;
+const kotlinCalls = `ledger.addExpense(
+  alice, Money(100, Currency.USD),
+  listOf(alice, bob))
+val balance = ledger.balanceOf(alice)
+val receipt = ledger.settle()  // suspend fun`;
+const cCalls = `err = zmp_ledger_add_expense(
+  handle, &alice, &amount, split, 2);
+err = zmp_ledger_balance_of(
+  handle, &alice, &balance);
+
+if (err == ZMP_LEDGER_ERR_UNKNOWN_PERSON) { … }`;
+
+const shares = [
+  { id: 'all', label: 'Logic and UI' },
+  { id: 'logic', label: 'Logic with native UI' },
+  { id: 'piece', label: 'One piece of logic' },
+];
+
+// Keep the "tested" lines in step with docs/status.mdx.
+const targets = [
+  { id: 'ios', label: 'iOS', text: 'Your Zig methods become Swift methods, and futures become async calls. The core is a static library for devices and the simulator, packed as an XCFramework.', tested: 'The Swift binding is tested on Linux. The iOS library compiles, and has not run on a device yet.' },
+  { id: 'android', label: 'Android', text: 'Your Zig methods become Kotlin methods, and futures become suspend functions. The core is packed as an AAR for arm64 and x86_64.', tested: 'The Kotlin binding is tested on a desktop JVM. The Android library compiles, and has not run on a device yet.' },
+  { id: 'web', label: 'Web', text: 'The core compiles to WebAssembly, with a TypeScript binding and an npm package. Compoze can draw the screen with ordinary HTML elements, as it does on this page.', tested: 'Tested in Node, against the compiled WebAssembly.' },
+  { id: 'desktop', label: 'Desktop', text: 'Link the core as a static library on Linux, macOS and Windows. On Linux, Compoze draws the same view with GTK4 widgets.', tested: 'Tested on Linux. The macOS and Windows libraries compile, and have not been run yet.' },
+  { id: 'server', label: 'Server', text: 'Use the same types and rules behind your API. The core has files, threads, sockets and SQLite on Linux, and also builds for WASI.', tested: 'Tested on Linux and under WASI.' },
+] as const;
+const pick = (group: string, ids: readonly { id: string }[]) =>
+  ids.map(({ id }) => `.${group}:has(#${group}-${id}:checked) [data-for="${id}"]{visibility:visible}`).join('');
+const install = `git clone ${repo}.git
+cd zig-multiplatform
+./tools/zmp init hello ../hello
+cd ../hello
+zig build test`;
+
+// The flags of runtime/platform/*.zig. Keep docs/platforms.mdx in step.
+const columns = ['Linux', 'macOS', 'iOS', 'Android', 'Windows', 'Browser', 'WASI'];
+const capabilities: [string, string][] = [
+  ['Clock, random bytes', '1111111'],
+  ['Log output', '1111011'],
+  ['Files', '1111011'],
+  ['Threads', '1111100'],
+  ['TCP and UDP sockets', '1111000'],
+  ['Waiting on many sockets', '1111000'],
+  ['SQLite', '1100000'],
+];
+
+const modules = [
+  { name: 'time', page: 'std/basics', text: 'Instants and durations' },
+  { name: 'log', page: 'std/basics', text: 'Levels and tags, to stderr or the console' },
+  { name: 'serde_json', page: 'std/basics', text: 'JSON for any plain struct' },
+  { name: 'crypto', page: 'std/basics', text: 'Random bytes, SHA-256, HMAC, HKDF, PBKDF2' },
+  { name: 'store', page: 'std/storage', text: 'Key-value settings, saved to a file' },
+  { name: 'db', page: 'std/storage', text: 'SQL with the bundled SQLite' },
+  { name: 'http', page: 'std/http', text: 'GET over plain HTTP, blocking or not' },
+  { name: 'task', page: 'std/tasks', text: 'Queued work that can be cancelled' },
 ];
 ---
-<BaseLayout title="ZMP">
-  <section class="hero">
-    <div class="container">
-      <div class="hero__meta label">ZMP / Zig Multiplatform — v0.1.0</div>
-      <h1 class="hero__title">One Zig&nbsp;core.<br />Every&nbsp;platform.</h1>
-      <div class="hero__grid grid">
-        <p class="hero__lede">
-          Write the logic once in Zig. ZMP compiles it for every target and generates the typed
-          bindings — Swift, Kotlin, TypeScript, and C call it natively.
-        </p>
-        <div class="hero__cmd">
-          <span class="hero__prompt">$</span>
-          <code>zmp init hello ./hello && cd hello && zig build test</code>
-        </div>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
+    <link rel="icon" href={`${home}logo.svg`} type="image/svg+xml" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="bar">
+      <div class="wrap nav">
+        <a class="brand" href={home}><img src={`${home}logo.svg`} alt="" width="28" height="28" />ZMP</a>
+        <nav aria-label="Main">
+          <a class="wide" href="#share">What to share</a>
+          <a class="wide" href="#platforms">Platforms</a>
+          <a href={docs()}>Docs</a>
+          <a href={repo}>GitHub</a>
+          <a class="button small wide" href={docs('quickstart')}>Get started</a>
+        </nav>
       </div>
-    </div>
-  </section>
+    </header>
 
-  <hr class="rule" />
-
-  <section class="section">
-    <div class="container">
-      <SectionHeading index="§01" eyebrow="what is zmp" title="A framework for content-driven cores" />
-      <p class="lede">
-        One source file produces the runtime, the manifest, and the bindings.
-      </p>
-      <div class="pillars">
-        {pillars.map((p) => (
-          <article class="pillar">
-            <span class="pillar__n tabular">{p.n}</span>
-            <h3 class="pillar__title">{p.title}</h3>
-            <p class="pillar__body">{p.body}</p>
-          </article>
-        ))}
-      </div>
-    </div>
-  </section>
-
-  <hr class="rule" />
-
-  <section class="section section--paper">
-    <div class="container">
-      <SectionHeading index="§02" eyebrow="one core, six call sites" title="The counter, on every platform" />
-      <div class="hello">
-        <div class="hello__core">
-          <span class="label label--ink">core/api.zig</span>
-          <pre class="hello__code"><code>{coreSample}</code></pre>
+    <main id="main">
+      <section class="hero">
+        <div class="wrap center">
+          <img class="mark" src={`${home}logo.svg`} alt="" width="92" height="92" />
+          <h1>Zig Multiplatform</h1>
+          <p class="lead">Write the core in Zig. Call it from Swift, Kotlin and TypeScript like it’s native.</p>
+          <ul class="targets">
+            {targets.map((t) => <li><Icon name={t.id} />{t.label}</li>)}
+          </ul>
+          <p class="actions"><a class="button" href={docs('quickstart')}>Get started</a><a class="button line" href={docs()}>Read the docs</a></p>
         </div>
-        <div class="tabs" data-tabs="platforms">
-          <div class="tabs__list" role="tablist" aria-label="Target platforms">
-            {platformTabs.map((t, i) => (
-              <button
-                class="tabs__tab"
-                role="tab"
-                id={`plat-tab-${t.id}`}
-                aria-controls={`plat-panel-${t.id}`}
-                aria-selected={i === 0 ? 'true' : 'false'}
-                tabindex={i === 0 ? 0 : -1}
-              >
-                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"
-                  fill="none" stroke="currentColor" stroke-width="1.6"
-                  stroke-linecap="round" stroke-linejoin="round">
-                  <path d={t.icon} />
-                </svg>
-                <span>{t.label}</span>
-              </button>
-            ))}
-          </div>
-          {platformTabs.map((t, i) => (
-            <div
-              class="tabs__panel"
-              role="tabpanel"
-              id={`plat-panel-${t.id}`}
-              aria-labelledby={`plat-tab-${t.id}`}
-              hidden={i !== 0}
-            >
-              <div class="panel__head">
-                <span class="label">{t.lang}</span>
-                <code class="panel__build">{t.build}</code>
+        <div class="wrap stage">
+          <img class="bloom" src={`${home}bloom.svg`} alt="" width="1040" height="1040" />
+          <Device kind="window" />
+          <Device kind="iphone" />
+          <Device kind="android" show="Balances" />
+        </div>
+        <p class="wrap center caption">Go on, add an expense. Each device runs its own copy of one 43&nbsp;KB WebAssembly app, live in this page. The frames and the styling are CSS.</p>
+      </section>
+
+      <section class="wrap" id="share">
+        <h2>Choose what to share</h2>
+        <div class="share">
+          <fieldset class="tabs">
+            <legend>What to share</legend>
+            {shares.map((s, i) => <><input type="radio" name="share" id={`share-${s.id}`} checked={i === 0} /><label for={`share-${s.id}`}>{s.label}</label></>)}
+          </fieldset>
+          <div class="stack glow panel">
+            <div class="choice" data-for="all">
+              <div class="visual"><Code code={view} lang="zig" theme={theme} /></div>
+              <div>
+                <h3>One view function, real widgets</h3>
+                <p>Compoze is an optional UI library. One Zig function describes the screen, and a small adapter turns it into the platform’s own widgets. The GTK4 and web adapters are complete. iOS and Android are in progress.</p>
+                <p class="actions"><a class="button" href={docs('compoze/overview')}>Compoze guide</a></p>
               </div>
-              <pre><code>{t.code}</code></pre>
             </div>
-          ))}
+            <div class="choice" data-for="logic">
+              <div class="visual fan"><Code code={swiftCalls} lang="swift" theme={theme} /><Code code={kotlinCalls} lang="kotlin" theme={theme} /></div>
+              <div>
+                <h3>One core, your own screens</h3>
+                <p>Keep SwiftUI, Jetpack Compose or React. ZMP generates the types, the errors and the async calls, so the core reads like a library written in each language.</p>
+                <p class="actions"><a class="button" href={docs('bindings')}>How bindings are made</a></p>
+              </div>
+            </div>
+            <div class="choice" data-for="piece">
+              <div class="visual"><Code code={cCalls} lang="c" theme={theme} /></div>
+              <div>
+                <h3>Start with one function</h3>
+                <p>Move a calculation or a validation rule into Zig and leave the rest of the app alone. Underneath is a plain C header, so anything that can call C can use it.</p>
+                <p class="actions"><a class="button" href={docs('quickstart')}>Start small</a></p>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
-    </div>
-  </section>
-</BaseLayout>
 
-<script>
-  for (const group of document.querySelectorAll('[data-tabs]')) {
-    const tabs = [...group.querySelectorAll('[role="tab"]')];
-    const panels = [...group.querySelectorAll('[role="tabpanel"]')];
-    const select = (idx: number) => {
-      tabs.forEach((t, i) => {
-        t.setAttribute('aria-selected', i === idx ? 'true' : 'false');
-        (t as HTMLElement).tabIndex = i === idx ? 0 : -1;
-      });
-      panels.forEach((p, i) => ((p as HTMLElement).hidden = i !== idx));
-      (tabs[idx] as HTMLElement).focus({ preventScroll: true });
-    };
-    tabs.forEach((tab, i) => {
-      tab.addEventListener('click', () => select(i));
-      tab.addEventListener('keydown', (e) => {
-        const ke = e as KeyboardEvent;
-        if (ke.key === 'ArrowRight') select((i + 1) % tabs.length);
-        if (ke.key === 'ArrowLeft') select((i - 1 + tabs.length) % tabs.length);
-      });
-    });
-  }
-</script>
+        <div class="where panel" id="where">
+          <h2>Choose where to share</h2>
+          <fieldset class="tabs">
+            <legend>Where to share</legend>
+            {targets.map((t, i) => <><input type="radio" name="where" id={`where-${t.id}`} checked={i === 0} /><label for={`where-${t.id}`}><Icon name={t.id} />{t.label}</label></>)}
+          </fieldset>
+          <div class="stack">
+            {targets.map((t) => <div data-for={t.id}><p>{t.text}</p><p class="tested">{t.tested}</p></div>)}
+          </div>
+        </div>
+      </section>
 
-<style>
-  .hero { padding: 4.5rem 0 3.5rem; }
-  .hero__meta { margin-bottom: 1.5rem; }
-  .hero__title { margin-bottom: 2rem; }
-  .hero__grid { align-items: end; }
-  .hero__lede { grid-column: span 6; font-size: 1.15rem; color: var(--text); max-width: 36ch; }
-  .hero__cmd {
-    grid-column: span 6;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.6rem;
-    background: var(--code-bg);
-    color: var(--code-text);
-    padding: 0.85rem 1.1rem;
-    font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
-    font-size: 0.82rem;
-    overflow-x: auto;
-  }
-  .hero__prompt { color: var(--accent); user-select: none; }
-  .hero__cmd code { background: none; color: inherit; padding: 0; font-size: inherit; white-space: nowrap; }
+      <section class="wrap">
+        <h2>One declaration, every language</h2>
+        <p class="lead">Pick a line of the Zig API and see how each language calls it.</p>
+        <Explorer />
+        <p class="caption center">From the <a href={`${repo}/tree/main/examples/ledger`}>ledger example</a>, with some lines left out. The repository’s tests run calls like these against the compiled core.</p>
+      </section>
 
-  .lede { max-width: 46rem; margin-bottom: 2.5rem; font-size: 1.1rem; color: var(--text); }
+      <section class="wrap">
+        <h2>Your source file is the schema</h2>
+        <p class="lead">You don’t write a separate interface file. At compile time, <code>genabi</code> reads the public declarations of <code>api.zig</code>, and the generators work from what it finds.</p>
+        <div class="pair glow panel">
+          <figure>
+            <figcaption><b>The manifest</b> Names and types come from the Zig source. Offsets come from the compiler.</figcaption>
+            <Code code={manifest} lang="json" theme={theme} />
+          </figure>
+          <figure>
+            <figcaption><b>The Swift binding</b> The memory handling you would otherwise write by hand for each method.</figcaption>
+            <Code code={swift} lang="swift" theme={theme} />
+          </figure>
+        </div>
+        <p class="caption center">You write the C layer in between yourself today. <a href={docs('bindings')}>How bindings are made</a></p>
+      </section>
 
-  .pillars { display: grid; grid-template-columns: repeat(3, 1fr); border: var(--rule-thin) solid var(--ink); }
-  .pillar { padding: 1.75rem 1.5rem; border-right: var(--rule-thin) solid var(--ink); display: flex; flex-direction: column; gap: 0.75rem; }
-  .pillar:last-child { border-right: none; }
-  .pillar__n {
-    font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
-    font-size: 1.4rem; font-weight: 700; color: var(--accent-ink);
-  }
-  .pillar__title { font-size: 1.15rem; }
-  .pillar__body { font-size: 0.92rem; margin: 0; color: var(--text); max-width: 36ch; }
+      <section class="wrap">
+        <h2>The parts most cores need</h2>
+        <p class="lead"><code>zmp_std</code> is a small library that works through the platform layer, so your code has no <code>switch</code> on the operating system.</p>
+        <ul class="modules">
+          {modules.map((m) => <li><a href={docs(m.page)}><code>{m.name}</code><span>{m.text}</span></a></li>)}
+        </ul>
+      </section>
 
-  .hello { display: grid; grid-template-columns: 1fr 1.15fr; gap: 2rem; align-items: start; }
-  .hello__core { display: flex; flex-direction: column; gap: 0.6rem; }
-  .hello__code { margin: 0; font-size: 0.8rem; }
+      <section class="wrap" id="platforms">
+        <h2>What works where</h2>
+        <p class="lead">Code asks <code>zmp.platform.caps</code> what the target can do. Where files, sockets or SQLite are missing, the call returns a named error.</p>
+        <div class="scroll" tabindex="0" role="region" aria-label="Platform support">
+          <table>
+            <thead><tr><td></td>{columns.map((c) => <th scope="col">{c}</th>)}</tr></thead>
+            <tbody>
+              {capabilities.map(([name, flags]) => (
+                <tr>
+                  <th scope="row">{name}</th>
+                  {[...flags].map((f) => <td class={f === '1' ? 'yes' : 'no'}>{f === '1' ? 'Yes' : 'No'}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p class="caption center">The tests run on Linux, in Node and under WASI. The macOS, iOS, Android and Windows builds compile in the same run, but no test here has run on those systems yet. <a href={docs('platforms')}>Platform details</a></p>
+      </section>
 
-  .tabs__list { display: flex; flex-wrap: wrap; border-bottom: var(--rule-thin) solid var(--ink); margin-bottom: 1.5rem; }
-  .tabs__tab {
-    display: inline-flex; flex-direction: column; align-items: center; gap: 0.3rem;
-    font-family: inherit; font-size: 0.74rem; font-weight: 700;
-    color: var(--text-dim); background: transparent;
-    border: none; border-bottom: 3px solid transparent;
-    padding: 0.6rem 1rem 0.55rem; cursor: pointer; margin-bottom: -1px;
-  }
-  .tabs__tab:hover { color: var(--ink); }
-  .tabs__tab[aria-selected='true'] { color: var(--ink); border-bottom-color: var(--accent); }
-  .panel__head { display: flex; align-items: center; gap: 1rem; margin-bottom: 0.85rem; flex-wrap: wrap; }
-  .panel__build { background: var(--bg); font-size: 0.78rem; }
-  .tabs__panel pre { margin: 0; font-size: 0.8rem; }
+      <section class="wrap" id="start">
+        <div class="start glow panel">
+          <div>
+            <h2>Start with a counter</h2>
+            <p>With Zig 0.16 installed, this creates a project with an API, a C header and tests that pass. Then you replace the counter.</p>
+            <p class="actions"><a class="button" href={docs('quickstart')}>Follow the quickstart</a></p>
+          </div>
+          <Code code={install} lang="bash" theme={theme} />
+        </div>
+        <p class="caption center"><b>ZMP is at 0.1.0.</b> The generators cover what the ledger example uses, and some API shapes do not come through yet. <a href={docs('status')}>See what is missing</a> before you build on it.</p>
+      </section>
+    </main>
 
-  @media (max-width: 900px) {
-    .hero__lede, .hero__cmd { grid-column: span 1; }
-    .hero__cmd { max-width: 100%; }
-    .hero__cmd code { white-space: normal; overflow-wrap: anywhere; }
-    .pillars { grid-template-columns: 1fr; }
-    .pillar { border-right: none; border-bottom: var(--rule-thin) solid var(--ink); }
-    .pillar:last-child { border-bottom: none; }
-    .hello { grid-template-columns: 1fr; }
-  }
-</style>
+    <footer class="wrap">
+      <span class="brand"><img src={`${home}logo.svg`} alt="" width="24" height="24" />ZMP</span>
+      <nav aria-label="Footer">
+        <a href={docs()}>Docs</a>
+        <a href={docs('status')}>Status</a>
+        <a href={docs('cli')}>Commands</a>
+        <a href={repo}>GitHub</a>
+      </nav>
+    </footer>
+    <style is:inline set:html={pick('share', shares) + pick('where', targets)} />
+  </body>
+</html>

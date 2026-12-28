@@ -1,0 +1,49 @@
+---
+title: Status
+description: What works, what has been tested, and what is missing.
+icon: list-checks
+---
+
+ZMP is at version 0.1.0. This page lists the limits to know before you build on it.
+
+## Generated bindings
+
+| Language | Tested with |
+| --- | --- |
+| TypeScript | The compiled WebAssembly, in Node |
+| Swift | The native library, on Linux |
+| Kotlin | The native library, on a desktop JVM |
+
+These tests use the ledger example. For your own API:
+
+- **Bare return values are lost.** A method that returns a number, such as `value() i64`, gets a binding that doesn't return it. Return a struct with an error set, as `balanceOf` does in the ledger: `LedgerError!Money`.
+- **TypeScript only links with the ledger.** The generated code calls functions named `zmp_ledger_*`, whatever your object is called.
+- **The C layer is yours to write.** `lib.zig`, `wire.zig` and the header are not generated.
+- **Nothing checks for a stale binding.** The library and the manifest both carry a [fingerprint](/bindings#detect-a-stale-binding), but the generated code does not compare them.
+
+## Platforms
+
+Tests run on Linux, in Node and under WASI. The macOS, iOS, Android and Windows libraries are compiled, and no test in the repository has run on those systems. The [platform table](/platforms) shows what each one supports.
+
+## Standard modules
+
+- `http` has no TLS, so it cannot open `https` addresses. It only sends GET requests.
+- `db` works on Linux and macOS. It reads and writes integers and text.
+- `log` prints nothing on Windows.
+
+## Compoze
+
+- The GTK4 and web adapters are complete.
+- On iOS, the part that decodes updates is tested on Linux. The UIKit part has only been parsed.
+- On Android, the decoding part is tested on a desktop JVM. No compiler has checked the view code.
+
+## Packages
+
+The web package is installed and run in a test. The XCFramework and the AAR are assembled and inspected, but have not been opened by Xcode or Gradle.
+
+## Next
+
+- A completion-based event loop for Windows
+- TLS for `http`
+- Running the iOS and Android packages on a device
+- A stability promise for 1.0. [Versioning](/versioning) has the current rules

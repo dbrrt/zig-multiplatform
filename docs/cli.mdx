@@ -1,0 +1,64 @@
+---
+title: Commands
+description: What ./tools/zmp does.
+icon: terminal
+---
+
+`tools/zmp` is a script in the ZMP repository. It wraps `zig build`, and most commands act on the ledger example.
+
+## Your project
+
+| Command | What it does |
+| --- | --- |
+| `./tools/zmp init <name> <dir>` | Create a project with a copy of ZMP |
+| `./tools/zmp init <name> <dir> --dep` | Create a project that points at this checkout |
+
+A project has its own steps: `zig build`, `zig build test` and `zig build bindings`.
+
+## Build
+
+| Command | What it does |
+| --- | --- |
+| `build` | Build the static library for this machine |
+| `matrix` | Build it for every [target](/platforms#build-for-every-target) |
+| `wasm` | Build the WebAssembly file |
+| `desktop [--run]` | Build the GTK4 ledger app, and open it |
+| `package <web\|android\|ios>` | Make a [package](/packaging) |
+
+## Bindings
+
+| Command | What it does |
+| --- | --- |
+| `bindings` | Print the manifest |
+| `bindings --check` | Fail if the committed manifest is out of date |
+| `bindings-wasm32` | Write the manifest for WebAssembly |
+| `gen <ts\|swift\|kotlin\|all>` | Generate bindings |
+| `gen --check` | Fail if the committed bindings are out of date |
+
+## Test
+
+| Command | What it does | Needs |
+| --- | --- | --- |
+| `test` | Unit tests | |
+| `ci` | Every check, stopping at the first failure | |
+| `demo` | Build the WebAssembly file and run the TypeScript binding | Node |
+| `conformance` | Test the C ABI | |
+| `swift-generated-test` | Run the Swift binding | `swiftc` |
+| `kotlin-generated-test` | Run the Kotlin binding | `kotlinc` and a JDK |
+| `store-test`, `log-test`, `random-test` | Test the browser imports | Node |
+| `wasi-store-test` | Test files under WASI | Node |
+| `bench` | Measure speed, on Linux | |
+
+`ci` skips the steps whose tools are not installed, and says so.
+
+Some tests use fixed network ports. Don't run two test suites at the same time.
+
+## Compoze
+
+| Command | What it does |
+| --- | --- |
+| `compoze-test` | Run the tests without a screen |
+| `compoze-web` | Build and test the web demos |
+| `compoze-web-serve` | Serve them on port 8731 |
+| `compoze-desktop [--run-counter\|--run-ledger\|--run-explorer]` | Build the GTK4 demos, and open one |
+| `compoze-swift-test`, `compoze-android-test` | Test the decoding part of the iOS and Android adapters |

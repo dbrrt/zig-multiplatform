@@ -1,0 +1,36 @@
+---
+title: Tasks
+description: Queue work on the event loop, and cancel it as a group.
+icon: list-todo
+---
+
+`task.spawn` queues a function on an event loop. It runs the next time the loop is drained.
+
+```zig
+const Job = struct {
+    done: bool = false,
+
+    fn run(job: *Job) void {
+        job.done = true;
+    }
+};
+
+var loop = zmp.EventLoop.init(alloc);
+defer loop.deinit();
+var scope = zmp_std.task.Scope.init(alloc);
+defer scope.deinit();
+
+var job: Job = .{};
+const token = try scope.child();
+try zmp_std.task.spawn(&loop, alloc, token, &job, Job.run);
+
+loop.run(); // job.done is now true
+```
+
+## Cancel
+
+`token.cancel()` cancels one token. `scope.cancel()` cancels every token made with `scope.child()`.
+
+A task that is still queued is skipped. A task that has started keeps running, so check `token.isCancelled()` in long loops.
+
+`scope.deinit()` frees the tokens without cancelling them. Drain the loop first.

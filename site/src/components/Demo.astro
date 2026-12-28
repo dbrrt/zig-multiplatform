@@ -1,0 +1,79 @@
+---
+import { home, repo } from '../links';
+
+interface Props {
+  /** The look of the widgets. The app and the adapter are the same for all. */
+  look: 'ios' | 'android' | 'desktop';
+  /** Title of a section to scroll to once the app has started. */
+  show?: string;
+}
+const { look, show } = Astro.props;
+---
+<div class:list={['demo', look]} data-wasm={`${home}demo/ledger.wasm`} data-show={show}>
+  <div class="demo-root" role="group" aria-label={`Expense splitter, ${look} look`}></div>
+  <p class="demo-off">This app needs JavaScript and WebAssembly. <a href={`${repo}/tree/main/compoze/examples/ledger-ui`}>Read its source</a> instead.</p>
+</div>
+<script>
+  import { DomAdapter } from '../../../compoze/adapters/web/compoze-dom.mjs';
+
+  // Downloaded and compiled once. Every device gets its own instance.
+  let compiled: Promise<WebAssembly.Module> | undefined;
+  async function compile(url: string) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`demo: ${response.status}`);
+    return WebAssembly.compile(await response.arrayBuffer());
+  }
+
+  async function start(box: HTMLElement) {
+    const root = box.querySelector<HTMLElement>('.demo-root')!;
+    const module = await (compiled ??= compile(box.dataset.wasm!));
+    const instance = await WebAssembly.instantiate(module, {
+      env: { zmp_host_now_ms: () => Date.now() },
+    });
+    const core = instance.exports as any;
+    const out = core.compoze_alloc(8);
+    if (core.compoze_init(out) !== 0) throw new Error('compoze_init failed');
+    const handle = new DataView(core.memory.buffer).getBigUint64(out, true);
+    core.compoze_free(out, 8);
+
+    const adapter = new DomAdapter(core, root, handle, document);
+    adapter.mount();
+    seed(root);
+    const section = [...root.querySelectorAll('legend')].find((l) => l.textContent === box.dataset.show);
+    if (section) box.scrollTop += section.getBoundingClientRect().top - box.getBoundingClientRect().top - 12;
+    // Settling finishes on the app's event loop, which the host drains.
+    setInterval(() => document.hidden || adapter.tick(), 50);
+  }
+
+  // Fill in a first expense through the same widgets a visitor uses.
+  function seed(root: HTMLElement) {
+    const button = (label: string) => [...root.querySelectorAll('button')].find((b) => b.textContent === label)!;
+    const type = (placeholder: string, value: string) => {
+      const input = root.querySelector<HTMLInputElement>(`input[placeholder="${placeholder}"]`)!;
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    for (const name of ['Alice', 'Bob', 'Chloe']) {
+      type('Name', name);
+      button('Add person').click();
+    }
+    type('0.00', '42.00');
+    button('Add expense').click();
+  }
+
+  // A hidden device never intersects, so it never starts.
+  const seen = new IntersectionObserver(
+    (entries) => {
+      for (const { isIntersecting, target } of entries) {
+        if (!isIntersecting) continue;
+        seen.unobserve(target);
+        start(target as HTMLElement).catch((error) => {
+          target.classList.add('failed');
+          console.error(error);
+        });
+      }
+    },
+    { rootMargin: '400px' },
+  );
+  for (const box of document.querySelectorAll('.demo')) seen.observe(box);
+</script>

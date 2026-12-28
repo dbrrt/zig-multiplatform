@@ -92,4 +92,12 @@ jobs:
           # Pinned to the bun that wrote site/bun.lock.
           bun-version: 1.4.4
       - name: Build the presentation site
-        run: cd site && bun install --frozen-lockfile && bun run build
+        run: cd site && bun install --frozen-lockfile && bun run check && bun run build
+      - name: Check the documentation
+        uses: dbrrt/openmint@v0.1.1
+        with:
+          directory: docs
+          checks: |
+            validate
+            broken-links --check-anchors
+            a11y

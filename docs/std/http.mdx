@@ -1,0 +1,51 @@
+---
+title: HTTP
+description: Send a GET request, with or without blocking the thread.
+icon: globe
+---
+
+`http` sends GET requests over plain HTTP. It has no TLS, so `https` addresses don't work. In an app, the platform's own HTTP client is usually the better choice.
+
+It needs sockets, which Windows, browsers and WASI [don't have here](/platforms).
+
+## Send a request
+
+```zig
+const http = zmp_std.http;
+
+const res = try http.getByHostname(alloc, "example.com", 80, "/", http.dns.cloudflare_dns, 2000);
+defer res.deinit(alloc);
+
+std.debug.print("{d}: {d} bytes\n", .{ res.status, res.body.len });
+```
+
+You name the DNS server, and the time to wait for it in milliseconds. The system's resolver settings are not read, and only IPv4 addresses are looked up.
+
+If you have the address, `http.get(alloc, ipv4, port, host, path)` skips the lookup.
+
+## Without blocking
+
+`getAsync` returns a future. It needs an event loop and a pump:
+
+```zig
+var loop = zmp.EventLoop.init(alloc);
+defer loop.deinit();
+var pump = try zmp.ReactorPump.init(alloc, &loop);
+defer pump.deinit();
+try pump.start();
+
+const future = try http.getAsync(alloc, &pump, ipv4, 80, "example.com", "/");
+defer {
+    future.deinit();
+    alloc.destroy(future);
+}
+
+while (future.result == null) {
+    loop.run();
+    zmp.platform.sleepMs(1);
+}
+const res = try future.result.?;
+defer res.deinit(alloc);
+```
+
+In an app, drain the loop from your main loop instead of waiting here. If the pump is closed first, the future ends with `error.Cancelled` or `error.PumpClosed`.

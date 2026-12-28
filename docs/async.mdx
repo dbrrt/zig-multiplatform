@@ -1,0 +1,61 @@
+---
+title: Futures and callbacks
+description: Finish work later, send events to the app, and drain the event loop.
+icon: timer
+---
+
+## Return a future
+
+A method that finishes later returns a `*zmp.Future`:
+
+```zig
+pub fn settle(self: *Self, loop: *zmp.EventLoop, guard: ?zmp.Guard) *zmp.Future(LedgerError!Receipt) {
+    return self.inner.settleAsync(loop, guard);
+}
+```
+
+| Language | How it is called |
+| --- | --- |
+| Swift | `try await ledger.settle()`, or with a completion closure |
+| Kotlin | A `suspend fun` |
+| TypeScript | A `Promise` |
+| C | A function pointer and a context |
+
+The work is posted to the event loop and runs after the call has returned. The guard lets that work lock the object while it runs.
+
+## Drain the loop
+
+The event loop has no thread of its own. The app drains it, and nothing finishes until it does.
+
+| Language | How |
+| --- | --- |
+| Swift | `LedgerRuntime.shared.start(on: queue, every: .milliseconds(10))` |
+| Kotlin | Call `LedgerRuntime.pumpOnce()` from your own scheduler |
+| TypeScript | `settle()` drains the loop itself |
+| C | Call `zmp_run_event_loop()` |
+
+## Send events
+
+A method that takes a `zmp.Callback` registers a listener:
+
+```zig
+pub fn onSync(self: *Self, listener: zmp.Callback(SyncEvent)) void {
+    self.inner.setListener(listener);
+}
+```
+
+```swift
+ledger.onSync { event in
+    events.append(event)
+}
+```
+
+<Danger>
+  Don't call the same object from its listener. In Swift, Kotlin and C, the listener runs inside the call that caused the event, while the object is locked. A second call waits for that lock forever. Store the event and handle it later.
+</Danger>
+
+In TypeScript the listener runs on a microtask, after the call.
+
+## Wait for sockets
+
+`zmp.ReactorPump` waits for sockets on a background thread and posts the callbacks to your event loop. It uses `epoll` on Linux and Android, and `kqueue` on Apple systems. [`http.getAsync`](/std/http#without-blocking) uses it.

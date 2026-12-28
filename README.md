@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+<a href="https://dbrrt.github.io/zig-multiplatform/docs/">Documentation</a> ·
 <a href="#install">Install</a> ·
 <a href="#features">Features</a> ·
 <a href="#quick-start">Quick start</a> ·
@@ -53,7 +54,7 @@ A checkout can use `.zmp = .{ .path = "../zig-multiplatform" }` instead of a fet
 - A struct with methods is an object. A struct with only fields is a record.
 - The core is one static library per target. A handle is a `u64`.
 - Swift, Kotlin, and TypeScript bindings are generated from that core.
-- A binding that does not match the library fails at load.
+- The library and the manifest carry the same API fingerprint, so a test can catch a stale binding.
 
 ## Quick start
 
@@ -80,6 +81,10 @@ Import `compoze` for a view function diffed onto native widgets.
 `./tools/zmp init hello ./hello --dep` scaffolds a project that depends on this package.
 
 `./tools/zmp gen ts` writes the TypeScript binding. `gen swift` and `gen kotlin` write the other two.
+
+## Documentation
+
+The documentation is in [`docs/`](docs) and is built with [OpenMint](https://github.com/dbrrt/openmint). Run `omint dev docs` to read it locally. The product page is in `site/`, built with Astro. Both are published together, with the docs at `/docs/`.
 
 ## Build from source
 

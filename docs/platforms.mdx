@@ -1,0 +1,77 @@
+---
+title: Platforms
+description: What the platform layer supports on each system, and how to check for it.
+icon: monitor-smartphone
+---
+
+`zmp.platform` holds everything that differs between systems. One implementation is chosen at compile time.
+
+| | Linux | macOS | iOS | Android | Windows | Browser | WASI |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Clock, random bytes | Yes | Yes | Yes | Yes | Yes | Host | Yes |
+| Log output | Yes | Yes | Yes | Yes | No | Host | Yes |
+| Files | Yes | Yes | Yes | Yes | No | Host | Yes |
+| Threads | Yes | Yes | Yes | Yes | Yes | No | No |
+| TCP and UDP sockets | Yes | Yes | Yes | Yes | No | No | No |
+| Waiting on many sockets | Yes | Yes | Yes | Yes | No | No | No |
+| SQLite | Yes | Yes | No | No | No | No | No |
+
+**Host** means that the page supplies the function. See [browser imports](#browser-imports).
+
+"Yes" means that the code is there and compiles. Tests have only run on Linux, in Node and under WASI.
+
+## Check for a feature
+
+```zig
+if (comptime zmp.platform.caps.has_db) {
+    // SQLite is linked on this target
+}
+```
+
+| Flag | True when |
+| --- | --- |
+| `has_file_io` | Files can be read, written and deleted |
+| `has_threads` | The target has threads |
+| `has_raw_sockets` | TCP and UDP work |
+| `has_reactor` | `ReactorPump` works |
+| `has_db` | `zmp_std.db` works |
+| `has_native_wall_clock` | The clock needs no help from the host |
+| `blocking_forbidden` | The calling thread must not block, as in a browser |
+| `has_jni`, `has_objc_runtime` | The Java or Objective-C runtime is available |
+
+Files, sockets and SQLite return `error.NotImplementedOnThisPlatform` where they are missing. `logLine` on Windows and `sleepMs` in a browser have no error to return, so check the table for those.
+
+`zmp.platform.current` is the family: `.apple`, `.android`, `.linux`, `.windows`, `.wasm` or `.other`.
+
+## Browser imports
+
+Supply the functions your core uses in the `env` import object:
+
+| Import | Used by |
+| --- | --- |
+| `zmp_host_now_ms` | `time` |
+| `zmp_host_log` | `log` |
+| `zmp_host_random_bytes` | `crypto.randomBytes` |
+| `zmp_host_store_get`, `zmp_host_store_set`, `zmp_host_store_delete` | `store.save` and `store.load` |
+
+The test files next to each module in `zmp-std/` have working versions.
+
+## Build for every target
+
+In the ZMP repository, `./tools/zmp matrix` builds the ledger for these targets, from one machine:
+
+```text
+linux-x86_64     linux-aarch64
+macos-x86_64     macos-aarch64
+ios-aarch64      ios-sim-aarch64
+android-x86_64   android-aarch64
+windows-x86_64
+```
+
+The libraries are in `zig-out/targets/<target>/`. `./tools/zmp wasm` builds the WebAssembly file.
+
+For a scaffolded project, pass a target to Zig:
+
+```bash
+zig build -Dtarget=aarch64-ios
+```

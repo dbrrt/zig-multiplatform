@@ -1,0 +1,90 @@
+---
+title: Adapters
+description: Which platforms Compoze runs on, and how to write an adapter for another one.
+icon: plug
+---
+
+| Platform | Folder in `compoze/adapters/` | State |
+| --- | --- | --- |
+| Web | `web` | Complete. Tested in Node with the real WebAssembly |
+| Linux, GTK4 | `gtk4` | Complete |
+| iOS, UIKit | `uikit` | Decoding is tested on Linux. The views are not compiled |
+| Android | `android` | Decoding is tested on a desktop JVM. The views are not compiled |
+
+## Use the web adapter
+
+```javascript
+import { DomAdapter } from "./compoze-dom.mjs";
+
+const bytes = await (await fetch("app.wasm")).arrayBuffer();
+const { instance } = await WebAssembly.instantiate(bytes, {
+  env: { zmp_host_now_ms: () => Date.now() },
+});
+const core = instance.exports;
+
+const out = core.compoze_alloc(8);
+if (core.compoze_init(out) !== 0) throw new Error("compoze_init failed");
+const handle = new DataView(core.memory.buffer).getBigUint64(out, true);
+core.compoze_free(out, 8);
+
+const adapter = new DomAdapter(core, document.getElementById("app"), handle, document);
+adapter.mount();
+setInterval(() => adapter.tick(), 50);
+```
+
+The elements have classes such as `cz-row` and `cz-heading`. Style them with your own CSS.
+
+## Write an adapter
+
+An adapter calls the functions in `compoze/abi/compoze_abi.h`. Compoze never calls the adapter.
+
+<Steps>
+  <Step title="Check the version">
+    `compoze_abi_version()` must be 2, and `compoze_op_record_size()` must be 32.
+  </Step>
+  <Step title="Start the app">
+    Call `compoze_init`, then `compoze_mount`, then apply the first changes.
+  </Step>
+  <Step title="Send events">
+    Call `compoze_dispatch_event` when the user does something. Apply the changes if it returns `true`.
+  </Step>
+  <Step title="Tick">
+    Call `compoze_tick` regularly, such as every 50 ms. It returns `false` when nothing changed.
+  </Step>
+</Steps>
+
+To apply changes:
+
+```c
+uint32_t n = compoze_ops_len(h);
+const uint8_t *buf = compoze_ops_ptr(h);
+/* apply all n changes, in order */
+compoze_ops_consume(h);
+```
+
+The pointer is valid until the next Compoze call on the same handle.
+
+## The change buffer
+
+The buffer has a 16-byte header, then one 32-byte record per change, then the text. All numbers are little-endian, and the layout is the same on every target.
+
+| Code | Change | Fields |
+| --- | --- | --- |
+| 1 | Create a node | `node`, `key` is the kind |
+| 2 | Destroy a node and its children | `node` |
+| 3 | Insert a child | `parent`, `node`, `index` |
+| 4 | Remove a child | `parent`, `node` |
+| 5 | Set a text property | `node`, `key`, `str_off`, `str_len` |
+| 6 | Set a number property | `node`, `key`, `ival` |
+| 7 | Set a yes/no property | `node`, `key`, `ival` |
+| 8 | Set the root | `node` |
+| 11 | Move a child in the same parent | `parent`, `node`, `index` |
+
+- Text offsets count from the start of the buffer, and text has no final zero byte.
+- A property with its default value is not sent when a node is created.
+- For a move, `index` is the position after the node has been taken out. Keep the same widget.
+
+## Two common mistakes
+
+- **Echoes.** Setting the text of a widget can fire its own change signal. Block your handler while you apply changes.
+- **A jumping cursor.** Typed text comes back as a change with the same value. Skip it when the widget already shows that text.

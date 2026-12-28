@@ -1,0 +1,50 @@
+---
+title: Add ZMP to a project
+description: Three ways to depend on ZMP, and what each one gives you.
+icon: package
+---
+
+| Way | Use it when |
+| --- | --- |
+| [Vendored copy](#vendored-copy) | You start a project. This is the default |
+| [Path dependency](#path-dependency) | You also work on ZMP itself |
+| [Fetched package](#fetched-package) | You only need the runtime, without the standard modules |
+
+## Vendored copy
+
+```bash
+./tools/zmp init hello ../hello
+```
+
+The runtime, `zmp_std` and `genabi` are copied into `vendor/zmp`. The project builds without the ZMP checkout. To upgrade, copy those folders again.
+
+## Path dependency
+
+```bash
+./tools/zmp init hello ../hello --dep
+```
+
+`build.zig.zon` points at your ZMP checkout with a relative path. If you move either folder, update the path. This mode needs `python3`.
+
+## Fetched package
+
+```bash
+zig fetch --save git+https://github.com/dbrrt/zig-multiplatform.git
+```
+
+```zig build.zig
+const zmp_dep = b.dependency("zmp", .{ .target = target, .optimize = optimize });
+exe.root_module.addImport("zmp", zmp_dep.module("zmp"));
+```
+
+<Warning>
+  Only the `zmp` module works this way on Linux and macOS. The package leaves out `vendor/sqlite`, so a build that imports `zmp_std` stops with `FileNotFound` for `sqlite3.c`. Use one of the other two ways if you need the standard modules.
+</Warning>
+
+## Modules
+
+| Import | What is in it |
+| --- | --- |
+| `zmp` | Handles, futures, callbacks, the event loop and the platform layer |
+| `zmp_std` | [Time, log, JSON, crypto](/std/basics), [storage](/std/storage), [HTTP](/std/http) and [tasks](/std/tasks) |
+| `compoze` | The [UI library](/compoze/overview) |

@@ -1,0 +1,32 @@
+---
+title: What ZMP is
+description: Write application logic once in Zig, and call it from Swift, Kotlin, TypeScript and C.
+icon: book-open
+---
+
+ZMP (Zig Multiplatform) is a framework for sharing one core between apps. You write the logic in Zig. Each app keeps its own language and calls the core through a binding.
+
+A project has three layers:
+
+| Layer | File | Who writes it |
+| --- | --- | --- |
+| Your API | `core/api.zig` | You |
+| The C ABI | `core/lib.zig`, `core/wire.zig` and a C header | You, starting from the scaffold |
+| The bindings | Swift, Kotlin or TypeScript files | A generator, from a manifest of your API |
+
+The manifest is made by `genabi`, a small Zig program that reads the types in `api.zig` at compile time. You don't write a separate interface file.
+
+ZMP also has a [platform layer](/platforms) with [standard modules](/std/basics) on top, and [Compoze](/compoze/overview), an optional UI library.
+
+<Warning>
+  ZMP is at version 0.1.0. The generators are complete for the [ledger example](https://github.com/dbrrt/zig-multiplatform/tree/main/examples/ledger) and have gaps for other APIs. Read [what is missing](/status) before you build on it.
+</Warning>
+
+<Columns cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Create a counter, test it, and add a method.
+  </Card>
+  <Card title="Object model" icon="box" href="/object-model">
+    How Zig types cross into another language.
+  </Card>
+</Columns>

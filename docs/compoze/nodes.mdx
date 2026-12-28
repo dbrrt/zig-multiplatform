@@ -1,0 +1,52 @@
+---
+title: Nodes
+description: The ten building blocks of a Compoze screen.
+icon: blocks
+---
+
+| Builder | Properties | Sends |
+| --- | --- | --- |
+| `column`, `row` | `spacing` (6), `padding` (0) | |
+| `scroll` | | |
+| `section` | `title` | |
+| `text` | `value`, `style` | |
+| `button` | `label`, `enabled`, `tone` | `on_click` |
+| `field` | `value`, `placeholder`, `keyboard`, `enabled` | `on_change`, `on_submit` |
+| `toggle` | `label`, `checked`, `enabled` | `on_toggle` |
+| `select` | `selected_id`, `enabled` | `on_select` |
+| `option` | `option_id`, `label` | |
+
+```zig
+c.row(.{}, &.{
+    c.field(.{ .key = "name", .value = s.name_draft, .placeholder = "Name", .on_change = .name_changed }),
+    c.button(.{ .key = "add", .label = "Add person", .on_click = .add_person }),
+})
+```
+
+Builders copy their strings, so text made with `c.fmt` is safe to pass.
+
+## Styles
+
+| Property | Values |
+| --- | --- |
+| `style` of `text` | `.body`, `.heading`, `.mono`, `.err`, `.muted` |
+| `tone` of `button` | `.normal`, `.primary`, `.destructive` |
+| `keyboard` of `field` | `.text`, `.decimal`, `.integer` |
+
+Each platform decides how a style looks.
+
+## Lists
+
+`c.slots` makes room for a number of children:
+
+```zig
+const rows = c.slots(s.people.items.len);
+for (s.people.items, 0..) |p, i| {
+    rows[i] = c.text(.{ .key = p.id, .value = p.name });
+}
+return c.scroll(.{}, rows);
+```
+
+Give each row a `key` that stays the same when the list changes. A row that moves then keeps its widget, with its cursor and scroll position on most platforms. Inside one parent, give a key to every child or to none.
+
+A `select` also uses an ID, not a position: `selected_id` names the `option_id` that is chosen.

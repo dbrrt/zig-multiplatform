@@ -1,0 +1,113 @@
+---
+title: Bindings
+description: Make the manifest, then generate Swift, Kotlin or TypeScript from it.
+icon: arrow-left-right
+---
+
+Bindings are made in two steps. `genabi` writes a manifest of your API, and a generator turns the manifest into source files.
+
+<Steps>
+  <Step title="Write the manifest">
+    In your project:
+
+    ```bash
+    zig build bindings > zmp.abi.json
+    ```
+
+    The names and types come from `core/api.zig`. The byte offsets come from the structs in `core/wire.zig`.
+  </Step>
+  <Step title="Run a generator">
+    The generators are in the ZMP checkout and need Node 22:
+
+    <CodeGroup>
+    ```bash Swift
+    node ../zig-multiplatform/tools/gen-swift/generate.mjs zmp.abi.json generated/swift
+    ```
+    ```bash Kotlin
+    node ../zig-multiplatform/tools/gen-kotlin/generate.mjs zmp.abi.json generated/kotlin
+    ```
+    </CodeGroup>
+  </Step>
+</Steps>
+
+Don't edit the generated files. Change `api.zig` and run both steps again.
+
+<Warning>
+  Methods that return a bare number don't return it in the generated code, and TypeScript only works for the ledger example. See [the limits](/status#generated-bindings).
+</Warning>
+
+`./tools/zmp gen swift` and its variants regenerate the bindings of the ledger example in the ZMP repository. They don't look at your project.
+
+## What a call looks like
+
+<Tabs>
+  <Tab title="Swift">
+    ```swift
+    let ledger = try Ledger(groupName: "trip")
+    try ledger.addPerson(person: alice)
+    let balance = try ledger.balanceOf(person: alice)
+    let receipt = try await ledger.settle()
+    ```
+  </Tab>
+  <Tab title="Kotlin">
+    ```kotlin
+    val ledger = Ledger.create("trip")
+    ledger.addPerson(alice)
+    val balance = ledger.balanceOf(alice)
+    val receipt = ledger.settle() // in a coroutine
+    ```
+  </Tab>
+  <Tab title="TypeScript">
+    ```typescript
+    const ledger = await Ledger.create("trip");
+    await ledger.addPerson({ id: "alice", display_name: "Alice" });
+    const balance = await ledger.balanceOf({ id: "alice", display_name: "Alice" });
+    const receipt = await ledger.settle();
+    ```
+  </Tab>
+  <Tab title="C">
+    ```c
+    zmp_handle ledger;
+    zmp_ledger_init((const uint8_t *)"trip", 4, &ledger);
+    zmp_ledger_add_person(ledger, &alice);
+    zmp_ledger_balance_of(ledger, &alice, &balance);
+    zmp_ledger_release(ledger);
+    ```
+  </Tab>
+</Tabs>
+
+An `i64` is a `bigint` in TypeScript.
+
+`settle` returns a future. Something has to [drain the event loop](/async#drain-the-loop) before it finishes.
+
+## WebAssembly has its own manifest
+
+A pointer takes 4 bytes on wasm32 and 8 on the other targets, so the offsets differ. The TypeScript generator needs a manifest made for wasm32. In the ZMP repository, `./tools/zmp bindings-wasm32` makes it, and `./tools/zmp gen ts` does both steps.
+
+## Load the core in JavaScript
+
+Tell the binding how to load the WebAssembly file before the first call:
+
+```typescript
+import { Ledger, setCoreLoader, zmpCallbackImports } from "./generated/ledger.generated.ts";
+
+setCoreLoader(async () => {
+  const bytes = await (await fetch("ledger_core.wasm")).arrayBuffer();
+  const { instance } = await WebAssembly.instantiate(bytes, {
+    env: { zmp_host_now_ms: () => Date.now(), ...zmpCallbackImports() },
+  });
+  return instance;
+});
+```
+
+## Detect a stale binding
+
+`zmp_abi_hash()` returns a fingerprint of the API the library was built from. The manifest has the same value in `abi_hash`. The generated code does not compare them, so do it in your own tests:
+
+```c
+extern uint64_t zmp_abi_hash(void);
+
+printf("%016llx\n", (unsigned long long)zmp_abi_hash());
+```
+
+If the two differ, make the manifest and the binding again.

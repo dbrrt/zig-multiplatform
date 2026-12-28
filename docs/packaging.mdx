@@ -1,0 +1,25 @@
+---
+title: Packages
+description: Make an npm package, an AAR or an XCFramework from the ledger example.
+icon: archive
+---
+
+`./tools/zmp package` packs the ledger example. The scripts in `tools/package/` are a starting point for your own project.
+
+| Command | Makes | Checked by |
+| --- | --- | --- |
+| `package web` | An npm package | Installing it in a new project and running it |
+| `package android` | `zig-out/package-android/ledger.aar` | Reading its files and symbols |
+| `package ios` | `zig-out/package-ios/LedgerCore.xcframework` | Reading its files and symbols |
+
+## Android
+
+The AAR has the core for `arm64-v8a` and `x86_64`. The JNI code is included as C source, in `jni-src/`, and you compile it with the NDK. The Kotlin classes are included when `kotlinc` is installed, and your app must add `kotlin-stdlib`.
+
+## iOS
+
+The XCFramework has a device and a simulator library, with headers. Copy it next to `examples/ledger/platforms/ios/Package.swift`, which already names it.
+
+<Note>
+  No Gradle or Xcode project in the repository uses these two packages yet. Expect to adjust them.
+</Note>

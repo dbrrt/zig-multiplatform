@@ -1,9 +1,13 @@
+# Builds the product page in site/ and the documentation in docs/, and
+# publishes both to GitHub Pages. The page is at the top, the docs at /docs/.
 name: Deploy site
 on:
   push:
     branches: [main]
     paths:
       - site/**
+      - docs/**
+      - compoze/adapters/web/compoze-dom.mjs
       - .github/workflows/pages.yml
   workflow_dispatch:
 
@@ -21,10 +25,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: withastro/action@v6
+      - uses: oven-sh/setup-bun@v2
         with:
-          path: site
-          package-manager: bun@1.4.4
+          # Pinned to the bun that wrote site/bun.lock.
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile && bun run check && bun run build
+        working-directory: site
+      # After the page, because Astro empties dist.
+      - uses: dbrrt/openmint@v0.1.1
+        with:
+          directory: docs
+          checks: |
+            validate
+            broken-links --check-anchors
+            a11y
+          out: site/dist/docs
+          base-path: /zig-multiplatform/docs
+      # Pages reads 404.html only at the top of the site.
+      - run: cp site/dist/docs/404.html site/dist/404.html
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/dist
 
   deploy:
     needs: build

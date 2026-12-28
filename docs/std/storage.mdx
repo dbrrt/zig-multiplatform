@@ -1,0 +1,56 @@
+---
+title: Settings and SQL
+description: Keep key-value settings with store, or use SQLite with db.
+icon: database
+---
+
+| | `store` | `db` |
+| --- | --- | --- |
+| For | A handful of settings | Tables and queries |
+| Works on | Everything except Windows | Linux and macOS |
+
+## Settings
+
+```zig
+const Store = zmp_std.store.Store;
+
+var settings = Store.init(alloc);
+defer settings.deinit();
+
+try settings.load("settings.bin");
+try settings.set("theme", "dark");
+try settings.save("settings.bin");
+
+const theme = settings.get("theme") orelse "light";
+```
+
+Keys and values are byte strings, and `set` copies both. `load` on a file that doesn't exist leaves the store as it is.
+
+## SQL
+
+```zig
+const db = try zmp_std.db.Db.open("ledger.sqlite"); // or ":memory:"
+defer db.close();
+
+try db.exec("CREATE TABLE people (id TEXT NOT NULL UNIQUE, cents INTEGER NOT NULL)");
+
+const insert = try db.prepare("INSERT INTO people (id, cents) VALUES (?1, ?2)");
+defer insert.finalize();
+try insert.bindText(1, "alice");
+try insert.bindInt64(2, 12345);
+_ = try insert.step();
+
+const query = try db.prepare("SELECT id, cents FROM people");
+defer query.finalize();
+while (try query.step()) {
+    const id = query.columnText(0);
+    const cents = query.columnInt64(1);
+    std.debug.print("{s}: {d}\n", .{ id, cents });
+}
+```
+
+Parameters count from 1 and columns count from 0. `step` returns `true` while there is a row. Copy the text of a column if you need it after the next `step`.
+
+When a call returns `error.SqlError`, `db.lastErrorMessage()` has the message from SQLite.
+
+SQLite is compiled into your library from `vendor/sqlite`. Floating-point and blob columns are not supported.

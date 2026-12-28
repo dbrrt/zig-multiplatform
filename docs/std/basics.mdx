@@ -1,0 +1,69 @@
+---
+title: Time, log, JSON and crypto
+description: The small modules of zmp_std.
+icon: wrench
+---
+
+```zig
+const zmp_std = @import("zmp_std");
+```
+
+## Time
+
+```zig
+const time = zmp_std.time;
+
+const start = time.Instant.now();
+const deadline = start.plus(time.Duration.minutes(5));
+const left = deadline.since(start); // left.ms is 300000
+```
+
+An `Instant` is a number of milliseconds since 1970, in `unix_ms`. There are no time zones.
+
+## Log
+
+```zig
+zmp_std.log.info("sync", "sent {d} of {d}", .{ 3, 10 });
+```
+
+The levels are `debug`, `info`, `warn` and `err`. The first argument is a tag. Messages over 960 bytes are cut. Native targets write to standard error, and a browser gets the line through a [host import](/platforms#browser-imports).
+
+## JSON
+
+```zig
+const Expense = struct { payer: []const u8, cents: i64 };
+
+const text = try zmp_std.serde_json.toJson(alloc, Expense{ .payer = "alice", .cents = 1250 });
+defer alloc.free(text);
+// {"payer":"alice","cents":1250}
+
+var arena = std.heap.ArenaAllocator.init(alloc);
+defer arena.deinit();
+const expense = try zmp_std.serde_json.fromJson(Expense, arena.allocator(), text);
+```
+
+It works for plain structs. Decoded strings are allocated one by one, so an arena is the simplest way to free them.
+
+## Crypto
+
+```zig
+const crypto = zmp_std.crypto;
+
+var key: [32]u8 = undefined;
+crypto.randomBytes(&key);
+
+const digest = crypto.sha256("hello");
+var buffer: [64]u8 = undefined;
+const hex = crypto.toHex(&digest, &buffer);
+
+const mac = crypto.hmacSha256(&key, "message");
+```
+
+| Function | What it does |
+| --- | --- |
+| `randomBytes` | Fills a buffer from the system's secure source |
+| `sha256` | Hashes bytes |
+| `hmacSha256` | Signs a message with a key |
+| `hkdfSha256Extract`, `hkdfSha256Expand` | Derive keys from a secret |
+| `pbkdf2Sha256` | Derives a key from a password |
+| `toHex` | Writes bytes as hexadecimal |

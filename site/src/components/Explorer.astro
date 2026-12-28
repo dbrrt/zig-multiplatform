@@ -1,0 +1,47 @@
+---
+import { codeToHtml } from 'shiki';
+import { declarations, languages } from '../calls';
+import { theme } from '../shiki';
+
+const html = (code: string, lang: string) => codeToHtml(code, { lang, theme, structure: 'inline' });
+const zig = await Promise.all(declarations.map((d) => html(d.zig, 'zig')));
+const opening = await html('pub const Ledger = zmp.exported(struct {', 'zig');
+const rows = await Promise.all(
+  languages.map(async (l) => ({
+    ...l,
+    calls: await Promise.all(declarations.map(async (d) => ({ id: d.id, html: await html(d.calls[l.id], l.id) }))),
+  })),
+);
+const first = 'expense';
+// One rule per declaration: its radio button shows its calls and its note.
+const rules = declarations
+  .map(({ id }) => `.explorer:has(#d-${id}:checked) [data-for="${id}"]{visibility:visible}`)
+  .join('');
+---
+<div class="explorer">
+  <fieldset class="source">
+    <legend><b>api.zig</b><span>Pick a declaration</span></legend>
+    {declarations.map((d, i) => (
+      <>
+        {i === 1 && <code class="fixed" set:html={opening} />}
+        <input type="radio" name="declaration" id={`d-${d.id}`} checked={d.id === first} />
+        <label for={`d-${d.id}`}><code set:html={zig[i]} /></label>
+      </>
+    ))}
+    <code class="fixed">{'});'}</code>
+  </fieldset>
+  <div class="calls" aria-live="polite">
+    {rows.map((row) => (
+      <div class="call">
+        <h3>{row.label}<span>{row.from}</span></h3>
+        <div class="stack">
+          {row.calls.map((c) => <pre data-for={c.id}><code set:html={c.html} /></pre>)}
+        </div>
+      </div>
+    ))}
+    <div class="stack note">
+      {declarations.map((d) => <p data-for={d.id}>{d.note}</p>)}
+    </div>
+  </div>
+</div>
+<style is:inline set:html={rules} />

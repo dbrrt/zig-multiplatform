@@ -172,3 +172,18 @@ site-dev:
 # Build the presentation site to site/dist
 site-build:
     cd site && npm run build
+
+# Rebuild the compoze app that the presentation site runs (site/public/demo)
+site-demo:
+    zig build compoze-web -Doptimize=ReleaseSmall
+    install -m 644 zig-out/compoze-web/compoze_ledger.wasm site/public/demo/ledger.wasm
+
+# Preview the documentation (docs/, needs omint: https://github.com/dbrrt/openmint)
+docs-dev:
+    omint dev docs
+
+# Check the documentation: pages, links and contrast
+docs-check:
+    omint validate docs
+    omint broken-links docs --check-anchors
+    omint a11y docs

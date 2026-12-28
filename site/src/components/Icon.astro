@@ -1,0 +1,11 @@
+---
+interface Props { name: 'ios' | 'android' | 'web' | 'desktop' | 'server' }
+const paths = {
+  ios: '<rect x="6.5" y="2" width="11" height="20" rx="3"/><path d="M10.5 5h3"/>',
+  android: '<path d="M3 18a9 9 0 0 1 18 0zM7.2 10.4 5.4 7.3M16.8 10.4l1.8-3.1M8.6 14.6v.1M15.4 14.6v.1"/>',
+  web: '<circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19M12 2.5c5 5.4 5 13.6 0 19-5-5.4-5-13.6 0-19z"/>',
+  desktop: '<rect x="4" y="4.5" width="16" height="11.5" rx="1.5"/><path d="M1.5 19.5h21"/>',
+  server: '<rect x="3.5" y="3.5" width="17" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="17" height="7" rx="1.5"/><path d="M7 7h.1M7 17h.1M11 7h6M11 17h6"/>',
+};
+---
+<svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" set:html={paths[Astro.props.name]} />

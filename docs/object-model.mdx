@@ -1,0 +1,63 @@
+---
+title: Object model
+description: How the types in api.zig cross into another language.
+icon: box
+---
+
+The shape of a type decides how it crosses. There are no annotations to add.
+
+| In `api.zig` | Becomes | Example |
+| --- | --- | --- |
+| A struct with methods | An object, reached through a handle | `Ledger` |
+| A struct with only fields | A record, copied each time | `Money` |
+| An `enum` | An enum | `Currency` |
+| An error set | An error type | `LedgerError` |
+| A `union(enum)` | An enum with values, or a sealed class | `SyncEvent` |
+| `[]const u8` | A string | `Person.id` |
+| `[]const T` | An array or list | `split_among` |
+
+```zig examples/ledger/core/api.zig
+pub const Money = struct {
+    cents: i64,
+    currency: Currency,
+};
+
+pub const Ledger = zmp.exported(struct {
+    const Self = @This();
+    inner: ledger.Ledger,
+
+    pub fn balanceOf(self: *Self, person: Person) LedgerError!Money {
+        return self.inner.balanceOf(person);
+    }
+});
+```
+
+`zmp.exported` returns the type it is given. It marks the object for readers and changes nothing.
+
+## Name your error sets
+
+Write `LedgerError!Money`, not `!Money`. Zig gives an inferred error set a generated name, and a binding needs a name it can show.
+
+## Parameters the caller never sees
+
+`std.mem.Allocator`, `*zmp.EventLoop` and `?zmp.Guard` stay out of the bindings. Your `lib.zig` supplies them.
+
+## Handles
+
+An object stays in the core. The other side holds a handle: a `u64` made of an index and a generation.
+
+`zmp.HandleTable(T)` stores the objects and counts references. When an object is released, its slot gets a new generation, so an old handle no longer resolves. `get` returns `null` for it.
+
+```zig
+var counters: zmp.HandleTable(api.Counter) = .init(alloc);
+
+const h = try counters.create(instance);
+const counter = counters.get(h) orelse return .would_go_negative;
+counters.release(h);
+```
+
+Generated bindings release the handle for you: Swift in `deinit`, Kotlin with a `Cleaner`, and TypeScript with a `FinalizationRegistry`. In C, call the release function yourself.
+
+## Threads
+
+Each object has its own lock. The ledger's `lib.zig` holds it for the whole call, so two threads can use one handle. The scaffolded counter does not lock. Add `counters.lock(h)` and `counters.unlock(h)` around each call if you share a handle between threads.

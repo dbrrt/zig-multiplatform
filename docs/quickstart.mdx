@@ -1,0 +1,110 @@
+---
+title: Quickstart
+description: Create a project, run its tests, and add a method to its API.
+icon: rocket
+---
+
+You need [Zig 0.16.0](https://ziglang.org/download/) and a checkout of the repository.
+
+<Steps>
+  <Step title="Create the project">
+    ```bash
+    git clone https://github.com/dbrrt/zig-multiplatform.git
+    cd zig-multiplatform
+    ./tools/zmp init hello ../hello
+    ```
+  </Step>
+  <Step title="Run the tests">
+    ```bash
+    cd ../hello
+    zig build test --summary all
+    ```
+
+    This runs the tests of the counter, the runtime and the standard modules.
+  </Step>
+  <Step title="Build the library">
+    ```bash
+    zig build
+    ```
+
+    The static library is `zig-out/lib/libcounter_core.a`.
+  </Step>
+</Steps>
+
+## What is in the project
+
+```text
+hello/
+├── build.zig
+├── core/
+│   ├── api.zig         your public API
+│   ├── counter.zig     the logic behind it
+│   ├── lib.zig         the C functions
+│   ├── wire.zig        the C types
+│   └── counter_abi.h   the C header
+└── vendor/zmp/         a copy of ZMP
+```
+
+## Add a method
+
+A method takes four edits today: the logic, the API, the C function and the header.
+
+<Steps>
+  <Step title="Write the logic">
+    ```zig core/counter.zig
+    pub fn decrement(self: *Counter, by: i64) api.CounterError!void {
+        return self.increment(-by);
+    }
+    ```
+  </Step>
+  <Step title="Add it to the API">
+    ```zig core/api.zig
+    pub fn decrement(self: *Self, by: i64) CounterError!void {
+        return self.inner.decrement(by);
+    }
+    ```
+  </Step>
+  <Step title="Export a C function">
+    ```zig core/lib.zig
+    export fn zmp_counter_decrement(h: ZmpHandle, by: i64) ZmpCounterError {
+        const obj = counters.get(fromWireHandle(h)) orelse return .would_go_negative;
+        obj.decrement(by) catch |err| return toWireError(err);
+        return .ok;
+    }
+    ```
+  </Step>
+  <Step title="Declare it in the header">
+    ```c core/counter_abi.h
+    zmp_counter_error zmp_counter_decrement(zmp_handle h, int64_t by);
+    ```
+  </Step>
+</Steps>
+
+## Call it from C
+
+Save this as `main.c` in the project:
+
+```c main.c
+#include <stddef.h>
+#include <stdio.h>
+#include "core/counter_abi.h"
+
+int main(void) {
+    zmp_handle counter;
+    zmp_counter_init(&counter);
+    zmp_counter_increment(counter, 5);
+    zmp_counter_decrement(counter, 2);
+    printf("%lld\n", (long long)zmp_counter_value(counter));
+    zmp_counter_release(counter);
+}
+```
+
+```bash
+zig build
+zig cc main.c zig-out/lib/libcounter_core.a -o main
+./main
+```
+
+It prints `3`.
+
+Next, [generate a binding](/bindings) for Swift or Kotlin.
