@@ -215,6 +215,10 @@ pub fn getHttps(allocator: std.mem.Allocator, ipv4: [4]u8, port: u16, host: []co
     defer allocator.free(request);
     try client.writer.writeAll(request);
     try client.writer.flush();
+    // `tls.Client.writer.flush()` only encrypts and stages the record
+    // into `tcp_writer.interface.buffer`; flush the underlying socket
+    // writer so the request actually leaves the process.
+    try tcp_writer.interface.flush();
 
     var raw: std.ArrayListUnmanaged(u8) = .empty;
     errdefer raw.deinit(allocator);
@@ -227,10 +231,8 @@ pub fn getHttps(allocator: std.mem.Allocator, ipv4: [4]u8, port: u16, host: []co
         // through this interface's own return-count convention instead
         // of a sentinel value.
         const n = client.reader.readSliceShort(&chunk) catch return error.ReadFailed;
-        std.debug.print("[getHttps] readSliceShort -> {d} (chunk.len={d})\n", .{n, chunk.len});
         try raw.appendSlice(allocator, chunk[0..n]);
         if (n < chunk.len) {
-            std.debug.print("[getHttps] total so far: {d} bytes; dump: {s}\n", .{raw.items.len, raw.items});
             if (isTruncated(raw.items)) return error.MalformedResponse;
             break;
         }
@@ -1456,7 +1458,7 @@ test "getHttps completes a real TLS 1.2/1.3 handshake against a real openssl ser
 
     const port_str = "19320";
     var child = std.process.spawn(std.testing.io, .{
-        .argv = &.{ "openssl", "s_server", "-accept", port_str, "-cert", cert_path, "-key", key_path, "-www", "-quiet", "-no_ticket", "-tls1_2", "-cipher", "AES128-GCM-SHA256" },
+        .argv = &.{ "openssl", "s_server", "-accept", port_str, "-cert", cert_path, "-key", key_path, "-www", "-quiet" },
         .stdin = .ignore,
         .stdout = .ignore,
         .stderr = .ignore,

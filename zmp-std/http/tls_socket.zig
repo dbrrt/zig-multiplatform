@@ -69,16 +69,13 @@ pub const TcpReader = struct {
     fn readVec(r: *Reader, data: [][]u8) Reader.Error!usize {
         const self: *TcpReader = @alignCast(@fieldParentPtr("interface", r));
         const first = data[0];
-        std.debug.print("[readVec] first.len={d} r.end={d} r.buffer.len={d}\n", .{first.len, r.end, r.buffer.len});
         if (first.len >= r.buffer.len - r.end) {
             const n = zmp.platform.tcpRecv(self.conn, first) catch return error.ReadFailed;
-            std.debug.print("[readVec] branch A got {d}\n", .{n});
             if (n == 0) return error.EndOfStream;
             return n;
         }
         const dest = r.buffer[r.end..];
         const n = zmp.platform.tcpRecv(self.conn, dest) catch return error.ReadFailed;
-        std.debug.print("[readVec] branch B got {d}, new r.end will be {d}\n", .{n, r.end + n});
         if (n == 0) return error.EndOfStream;
         r.end += n;
         return 0;
