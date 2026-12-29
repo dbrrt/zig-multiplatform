@@ -74,7 +74,7 @@ main > .hero { padding-top: 72px; position: relative; isolation: isolate; overfl
     radial-gradient(46% 40% at 10% 72%, #2f4df08c, transparent 100%);
   mask: linear-gradient(#000 78%, transparent);
 }
-.mark { border-radius: 22px; box-shadow: 0 0 90px #ffc62966; margin-bottom: 26px; }
+.mark { filter: drop-shadow(0 0 45px #1fa3b566); margin-bottom: 26px; }
 .hero .lead { font-size: clamp(1.2rem, 2.3vw, 1.6rem); line-height: 1.4; max-width: 34em; color: #dce2f5; }
 .targets { list-style: none; margin: 34px 0 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 16px 40px; font-weight: 600; font-size: .92rem; }
 .targets li { display: grid; justify-items: center; gap: 7px; min-width: 56px; }

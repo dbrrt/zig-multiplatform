@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" alt="" width="160" height="160" /></p>
+
 <h1 align="center">ZMP</h1>
 
 <p align="center">

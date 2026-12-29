@@ -116,13 +116,15 @@ const modules = [
     <meta property="og:type" content="website" />
     <meta name="color-scheme" content="dark" />
     <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
-    <link rel="icon" href={`${home}logo.svg`} type="image/svg+xml" />
+    <meta property="og:image" content={new URL(`${home}og.jpg`, Astro.site)} />
+    <link rel="icon" href={`${home}favicon.png`} type="image/png" />
+    <link rel="apple-touch-icon" href={`${home}apple-touch-icon.png`} />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
     <header class="bar">
       <div class="wrap nav">
-        <a class="brand" href={home}><img src={`${home}logo.svg`} alt="" width="28" height="28" />ZMP</a>
+        <a class="brand" href={home}><img src={`${home}favicon.png`} alt="" width="28" height="28" />ZMP</a>
         <nav aria-label="Main">
           <a class="wide" href="#share">What to share</a>
           <a class="wide" href="#platforms">Platforms</a>
@@ -136,7 +138,7 @@ const modules = [
     <main id="main">
       <section class="hero">
         <div class="wrap center">
-          <img class="mark" src={`${home}logo.svg`} alt="" width="92" height="92" />
+          <img class="mark" src={`${home}logo.png`} alt="" width="168" height="168" />
           <h1>Zig Multiplatform</h1>
           <p class="lead">Write the core in Zig. Call it from Swift, Kotlin and TypeScript like it’s native.</p>
           <ul class="targets">
@@ -264,7 +266,7 @@ const modules = [
     </main>
 
     <footer class="wrap">
-      <span class="brand"><img src={`${home}logo.svg`} alt="" width="24" height="24" />ZMP</span>
+      <span class="brand"><img src={`${home}favicon.png`} alt="" width="24" height="24" />ZMP</span>
       <nav aria-label="Footer">
         <a href={docs()}>Docs</a>
         <a href={docs('status')}>Status</a>
