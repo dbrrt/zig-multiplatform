@@ -124,7 +124,11 @@ const modules = [
     <a class="skip" href="#main">Skip to content</a>
     <header class="bar">
       <div class="wrap nav">
-        <a class="brand" href={home}><img src={`${home}favicon.png`} alt="" width="28" height="28" />ZMP</a>
+        <nav class="crumb" aria-label="Breadcrumb">
+          <a href="https://dbrrt.github.io/">dbrrt</a>
+          <span class="crumb-sep" aria-hidden="true">&gt;</span>
+          <a class="brand" href={home} aria-label="zig-multiplatform home" aria-current="page"><img src={`${home}favicon.png`} alt="" width="28" height="28" />ZMP</a>
+        </nav>
         <nav aria-label="Main">
           <a class="wide" href="#share">What to share</a>
           <a class="wide" href="#platforms">Platforms</a>

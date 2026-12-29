@@ -42,9 +42,13 @@ figure { margin: 0; min-width: 0; }
 .icon { flex: none; }
 
 .bar { position: sticky; top: 0; z-index: 10; background: #04050acc; backdrop-filter: blur(16px); border-bottom: 1px solid var(--rule); }
-.nav { display: flex; align-items: center; justify-content: space-between; min-height: 64px; }
-.nav nav, footer nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; font-weight: 550; font-size: .97rem; }
-.nav nav a:not(.button), footer nav a { text-decoration: none; padding-block: 4px; }
+.nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 64px; }
+.nav nav:not(.crumb), footer nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; font-weight: 550; font-size: .97rem; }
+.nav nav:not(.crumb) a:not(.button), footer nav a { text-decoration: none; padding-block: 4px; }
+.crumb { display: flex; align-items: center; gap: 0.45rem; min-width: 0; color: var(--ink); }
+.crumb > a:not(.brand) { color: var(--soft); text-decoration: none; font-weight: 600; }
+.crumb > a:not(.brand):hover { color: var(--sun); }
+.crumb-sep { color: var(--soft); opacity: .6; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 750; font-stretch: 112%; font-size: 1.2rem; text-decoration: none; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
 .center .actions { justify-content: center; }
@@ -236,7 +240,7 @@ footer .brand { font-size: 1.05rem; }
 @media (max-width: 660px) {
   .droid { display: none; }
   .wide { display: none !important; }
-  .nav nav { gap: 20px; }
+  .nav nav:not(.crumb) { gap: 20px; }
   .targets { gap: 16px 14px; }
   .stage { margin-top: 52px; }
   .bloom { width: 680px; height: 680px; translate: -50% -50%; }
