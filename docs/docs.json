@@ -1,5 +1,5 @@
 {
-  "$schema": "https://mintlify.com/docs.json",
+  "$schema": "https://dbrrt.github.io/openmint/docs.json",
   "name": "ZMP",
   "description": "Share one Zig core between iOS, Android, the web and the desktop.",
   "theme": "aspen",
